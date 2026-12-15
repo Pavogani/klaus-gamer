@@ -94,7 +94,12 @@ def main(argv=None):
     if not cal_path.exists():
         print("No eval/calibration.json yet. Run: python eval/calibrate.py")
         return 2
-    cal = json.loads(cal_path.read_text())["games"]
+    cal_all = json.loads(cal_path.read_text())
+    if abs(float(cal_all.get("minutes", a.minutes)) - a.minutes) > 1e-9:
+        print(f"Calibration was made at {cal_all['minutes']} min per game; run the gate with "
+              f"--minutes {cal_all['minutes']}, or recalibrate at {a.minutes} min first.")
+        return 2
+    cal = cal_all["games"]
     seeds = [int(s) for s in a.seeds.split(",")]
     gids = list(GAMES)
     jobs = [(a.agent, gids, a.minutes, s, a.latency_ms) for s in seeds]
