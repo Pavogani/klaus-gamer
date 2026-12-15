@@ -1,0 +1,4 @@
+numpy>=1.26
+pillow>=10.1
+# only for the official runner (gga.game), after joining:
+# playwright==1.60.0

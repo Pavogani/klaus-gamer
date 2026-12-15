@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.venv/
+eval/results/
+# never commit competition data (rules: no sharing outside the team)
+gga/
+kaggle_evaluation/
+assets/
+kit/

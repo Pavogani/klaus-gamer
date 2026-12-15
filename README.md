@@ -1,0 +1,91 @@
+# Klaus Gamer
+
+An agent for Kaggle's **Generalist Gaming Agent** competition (entry deadline
+Feb 22, 2027; final submission Mar 1, 2027, both 11:59 PM UTC). The Klaus Project LLC.
+
+One agent plays 32 unseen real-time browser games from raw frames, 10 minutes each,
+with a decision point every 200 ms and no pausing. Score per game: 0 = doing nothing,
+1 = human level, capped; leaderboard = plain mean.
+
+## What's here
+
+```
+agent.py                 entry point (defines Agent), what Kaggle loads
+klaus_gamer/
+  agent.py               orchestrates the layers; one instance plays all games
+  perception.py          model-free vision: change, stuck, motion, odd-one-out, score band
+  controls.py            reads the brief into usable keys and a genre guess
+  macros.py              strategy library (input programs, mostly `sequence`)
+  bandit.py              Thompson sampling per game + memory across games
+  coach.py               optional VLM coach on a background thread (OpenAI-compatible API)
+  compat.py              uses gga.protocol on Kaggle, the stand-in locally
+sim/                     stand-in harness: six original games, same timing rules
+  protocol.py, inputs.py the protocol and input timing, from the Data tab
+  play.py                run an agent on the games (thinking time is charged in game frames)
+  view.py                play a game yourself (tkinter) to check the human level
+  games/                 dash_runner, star_guard, lane_racer, pop_targets, gem_maze, odd_tile
+eval/
+  calibrate.py           sets each game's 0 (do nothing) and 1 (oracle x human factor)
+  gate.py                eval gate: scores a build, stamps it, compares with the baseline
+  calibration.json       current calibration
+  baseline.json          current baseline
+kaggle/
+  NOTEBOOK.md            the submission notebook cells
+  RECONCILE.md           what to check once the real gga/ files are downloaded
+```
+
+## Quick start (PowerShell on Legends)
+
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+
+# play every stand-in game for 1 minute with the agent
+python -m sim.play --agent agent.py --game all --minutes 1
+
+# the gate: score this build and compare with eval/baseline.json
+python eval/gate.py --minutes 2 --seeds 0,1,2 --jobs 3 --latency-ms 20
+
+# try a game yourself
+python -m sim.view --game dash_runner --minutes 2
+```
+
+Use `--latency-ms 20` for repeatable regression runs. Leave it off to charge the agent's
+real thinking time, which matters once the coach is on.
+
+## The coach (optional)
+
+Off by default. To try it locally, run any OpenAI-compatible server with a small 4-bit
+vision model on the 5060 Ti (llama.cpp server, vLLM or LM Studio), then:
+
+```powershell
+$env:KG_COACH_URL = "http://127.0.0.1:8000"
+$env:KG_COACH_MODEL = "your-model-name"
+python eval/gate.py --minutes 2
+```
+
+## Baseline (Dec 15, 2026, stand-in games, 2 min x 3 seeds)
+
+| game | score |
+|---|---|
+| dash_runner | 0.152 |
+| star_guard | 0.107 |
+| lane_racer | 0.000 |
+| pop_targets | 0.833 |
+| gem_maze | 0.208 |
+| odd_tile | 0.147 |
+| **mean** | **0.241** |
+
+These are stand-in games, so the number only tracks progress between builds. It is not
+a prediction of the Kaggle score.
+
+## Rules that shape the design
+
+- Startup (model load, servers) must fit in 15 minutes; each decision must return
+  within 90 seconds or that game ends at its best score so far.
+- Internet off on Kaggle; 9-hour notebook limit; RTX Pro 6000 (96 GB) available.
+- The public leaderboard includes the 4 sample games; the private one (which decides
+  ranking) is 16 hidden games. Tune on the gate, not on the public score.
+- Winning code must be released under MIT. Competition data may not be shared outside
+  the team, so do not commit anything from the competition dataset to this repo.

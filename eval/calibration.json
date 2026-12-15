@@ -1,0 +1,46 @@
+{
+  "minutes": 2.0,
+  "seeds": [
+    0,
+    1,
+    2
+  ],
+  "games": {
+    "dash_runner": {
+      "floor": 8.299,
+      "oracle": 444.536,
+      "human": 270.041,
+      "factor": 0.6
+    },
+    "star_guard": {
+      "floor": 0.0,
+      "oracle": 980.0,
+      "human": 686.0,
+      "factor": 0.7
+    },
+    "lane_racer": {
+      "floor": 16.574,
+      "oracle": 27.822,
+      "human": 24.448,
+      "factor": 0.7
+    },
+    "pop_targets": {
+      "floor": 0.0,
+      "oracle": 235.667,
+      "human": 164.967,
+      "factor": 0.7
+    },
+    "gem_maze": {
+      "floor": 0.0,
+      "oracle": 10.667,
+      "human": 9.6,
+      "factor": 0.9
+    },
+    "odd_tile": {
+      "floor": 0.0,
+      "oracle": 299.0,
+      "human": 74.75,
+      "factor": 0.25
+    }
+  }
+}

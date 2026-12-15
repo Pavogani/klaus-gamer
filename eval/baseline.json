@@ -1,0 +1,31 @@
+{
+  "mean": 0.2411,
+  "games": {
+    "dash_runner": 0.1518,
+    "star_guard": 0.1069,
+    "lane_racer": 0.0,
+    "pop_targets": 0.8325,
+    "gem_maze": 0.2083,
+    "odd_tile": 0.1472
+  },
+  "stamp": {
+    "git_sha": null,
+    "git_dirty": false,
+    "agent_code_sha256": "4fca7531cdc7957b",
+    "python": "3.13.18",
+    "numpy": "2.5.3",
+    "pillow": "13.0.0",
+    "platform": "Linux-6.18.44-fc-v1782-x86_64-with-glibc2.39",
+    "args": {
+      "agent": "/mnt/attach/project-files/klaus-gamer/agent.py",
+      "minutes": 2.0,
+      "seeds": "0,1,2",
+      "jobs": 3,
+      "latency_ms": 20.0,
+      "tol": 0.01,
+      "game_tol": 0.15,
+      "update_baseline": true
+    },
+    "time_utc": "2026-12-15T22:21:40Z"
+  }
+}
