@@ -21,7 +21,8 @@ W, H = 640, 480
 
 def ctx(seed=0):
     c = Controls(move={"left": "ArrowLeft", "right": "ArrowRight", "up": "ArrowUp", "down": "ArrowDown"},
-                 jump="Space", fire="z", mouse=True)
+                 jump="Space", fire="z", mouse=True, extra=["1", "2"], aim=True, mouse_fire=True, accel="ArrowUp",
+                 shoot={"left": "j", "right": "l", "up": "i", "down": "k"})
     p = Percept(width=W, height=H,
                 motion_blobs=[(0.0, 0.0, 1.0), (320.0, 250.0, 0.9), (W, H, 0.8)],
                 outliers=[(W, H, 0.9), (100.0, 420.0, 0.5)])

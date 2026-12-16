@@ -23,9 +23,9 @@ from .bandit import Bandit, CrossGameMemory
 from .coach import make_coach
 from .compat import Action
 from .controls import guess_genre, parse_controls
-from .macros import GENRE_PRIORS, MACROS, WINDOW_MS, Ctx, menu_poke
+from .macros import GENRE_PRIORS, MACROS, TOLD_PRIORS, WINDOW_MS, Ctx, menu_poke
 from .perception import Perception, decode
-from .starter import Starter
+from .starter import Starter, clicked
 
 STUCK_S = 4.0
 
@@ -52,7 +52,7 @@ class Agent:
         self.game_index += 1
         self.rng = random.Random(self.seed + self.game_index)
         self.perc.reset_game()
-        self.starter.reset()
+        self.starter.new_game()
         self.coach.reset()
         info = (getattr(obs, "info", None) or {}) if obs is not None else {}
         self.brief = str(info.get("description", ""))
@@ -62,10 +62,11 @@ class Agent:
         self.arms = [n for n, m in MACROS.items() if m.usable(self.c)] or ["key_mash"]
         if "key_mash" not in self.arms and self.c.all_keys():
             self.arms.append("key_mash")
-        self.base_priors = GENRE_PRIORS.get(self.genre, {})
+        self.base_priors = {**GENRE_PRIORS.get(self.genre, {}), **TOLD_PRIORS}
         priors = self.memory.priors(self.genre, self.base_priors, self.arms)
         self.bandit = Bandit(self.arms, priors, self.rng)
         self.mem = {}
+        self.last_click = None                 # (x, y) of the strategy's latest click
         self.macro = None
         self.window_end = -1.0
         self.win_signal = 0.0
@@ -84,7 +85,9 @@ class Agent:
             self._new_game(obs)
         elif any(d.get("code") in ("reload", "relaunch") for d in receipt.get("dropped") or ()
                  if isinstance(d, dict)):
-            self.starter.reset()               # the game itself restarted: back to its menu
+            if self.macro and self.last_click:
+                self.starter.links.append(self.last_click)     # a strategy clicked a link
+            self.starter.left_page()           # the game restarted: back to its menu
         self.last_elapsed = t
         self.decisions += 1
         if receipt.get("ok") is False:
@@ -144,9 +147,13 @@ class Agent:
     # ------------------------------------------------------------------ helpers
     def _run(self, name, ctx):
         try:
-            return MACROS[name].fn(ctx)
+            action = MACROS[name].fn(ctx)
         except Exception:
             return Action("skip", {})
+        if self.starter.is_link(action):
+            return Action("skip", {})
+        self.last_click = clicked(action) or self.last_click
+        return action
 
     def _close_window(self, force_zero=False):
         if self.macro is None or self.win_decisions == 0:

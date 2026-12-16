@@ -28,6 +28,7 @@ sim/                     stand-in harness: six original games, same timing rules
 eval/
   calibrate.py           sets each game's 0 (do nothing) and 1 (oracle x human factor)
   real_games.py          plays the four real sample games (competition data needed)
+  testbed/               our own test set: 23 open-source games standing in for the hidden ones
   gate.py                eval gate: scores a build, stamps it, compares with the baseline
   calibration.json       current calibration
   baseline.json          current baseline
@@ -90,6 +91,28 @@ mean to 0.298), so compare builds on 8.
 These are stand-in games, so the number only tracks progress between builds. It is not
 a prediction of the Kaggle score.
 
+## Our test set (stand-ins for the hidden games)
+
+28 of the 32 competition games are hidden, so `eval/testbed/games.json` lists 23 open-source browser
+games the agent was never built for. They run on the competition's own harness. The game files are not in
+this repo; `testbed.py fetch` downloads them at pinned commits.
+
+```powershell
+python eval/testbed/testbed.py fetch --dest S:\src\Pavogani\kaggle-data\testbed
+python eval/real_games.py --set testbed --games dev --minutes 2 --jobs 4        # while tuning
+python eval/real_games.py --set testbed --games held_out --minutes 2 --jobs 4   # to check a finished change
+```
+
+The human reference scores are rough guesses. Compare builds with each other, over repeated runs; do not
+read the mean as a leaderboard forecast.
+
+The agent uses a fixed seed, so a repeated run gives nearly the same score. Set `KG_SEED` to a different number
+for each repeat. Means at 2 minutes over seeds 1000, 2000, 3000 (Dec 16):
+
+| Build | dev (17) | held out (6) |
+|---|---|---|
+| before reading the controls text properly | 0.056, 0.048, 0.041 | 0.043, 0.024, 0.051 |
+| after | 0.074, 0.071, 0.046 | 0.057, 0.049, 0.057 |
 ## Rules that shape the design
 
 - Startup (model load, servers) must fit in 15 minutes; each decision must return

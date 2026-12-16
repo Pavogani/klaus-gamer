@@ -6,6 +6,7 @@ decision; the others run for their whole window and the agent replies `skip`.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Callable
 
@@ -77,6 +78,14 @@ class Macro:
             if n == "move" and len(c.move) < 2:
                 return False
             if n == "keys" and not c.all_keys():
+                return False
+            if n == "aim" and not (c.aim and c.mouse_fire):
+                return False
+            if n == "shoot" and not c.shoot:
+                return False
+            if n == "accel" and not c.accel:
+                return False
+            if n == "pick" and not item_keys(c):
                 return False
         return True
 
@@ -163,6 +172,59 @@ def arrow_walk(ctx):
     return seq(hold([ctx.c.move[cur]], 800))
 
 
+def _wander(ctx, every_s=1.0):
+    """A direction to hold, kept for about `every_s`; changed sooner when the view stands still."""
+    left = ctx.mem.get("wander_left", 0)
+    if left <= 0 or ctx.mem.get("wander_dir") not in ctx.c.move or (ctx.p.change < 0.003 and left < 3):
+        ctx.mem["wander_dir"] = ctx.rng.choice(list(ctx.c.move))
+        left = int(every_s * 5 * ctx.rng.uniform(0.6, 2.0)) + 1
+    ctx.mem["wander_left"] = left - 1
+    return ctx.c.move[ctx.mem["wander_dir"]]
+
+
+def aim_fire(ctx):
+    """Hold the fire button on something that moves, while moving about."""
+    blobs = ctx.p.motion_blobs[:6]
+    old = ctx.mem.get("aim_at")
+    if blobs:
+        near = [b for b in blobs if old and abs(b[0] - old[0]) + abs(b[1] - old[1]) < ctx.w * 0.15]
+        x, y, _ = near[0] if near and ctx.rng.random() < 0.8 else ctx.rng.choice(blobs)
+    else:                                      # nothing moves: sweep around the middle
+        k = ctx.mem["aim_k"] = ctx.mem.get("aim_k", 0) + 1
+        x, y = ctx.w / 2 + ctx.w * 0.3 * math.cos(k), ctx.h / 2 + ctx.h * 0.3 * math.sin(k)
+    ctx.mem["aim_at"] = (x, y)
+    keys = [_wander(ctx)] if ctx.c.move else []
+    return Action("sequence", {"steps": [state(keys, 400, ["left"], _clamp(ctx, x, y)), state()]})
+
+
+def twin_stick(ctx):
+    """Move with one hand, shoot with the other."""
+    shoot = ctx.c.shoot[ctx.rng.choice(list(ctx.c.shoot))]
+    return seq(hold([_wander(ctx, 0.4), shoot], WINDOW_MS))
+
+
+def item_keys(c):
+    """Keys that pick something to place: single characters that do not also move."""
+    return [k for k in c.extra if len(k) == 1 and k not in c.move.values() and k not in c.avoid]
+
+
+def place(ctx):
+    """Point at a spot, pick an item by key, click to place it there."""
+    key = ctx.rng.choice(item_keys(ctx.c))
+    x, y = _clamp(ctx, ctx.w * ctx.rng.uniform(0.12, 0.88), ctx.h * ctx.rng.uniform(0.12, 0.88))
+    return Action("sequence", {"steps": [state((), 100, (), (x, y)), state([key], 100, (), (x, y)),
+                                         state((), 50, (), (x, y)), state((), 100, ["left"], (x, y)), state()]})
+
+
+def drive(ctx):
+    """Keep the accelerator down; small steering corrections."""
+    side = [ctx.c.move[d] for d in ("left", "right") if d in ctx.c.move]
+    steps = hold([ctx.c.accel], 700)
+    if side:
+        steps += hold([ctx.c.accel, ctx.rng.choice(side)], 150)
+    return seq(steps + hold([ctx.c.accel], 250))
+
+
 def key_mash(ctx):
     keys = ctx.c.all_keys()
     return seq(*[tap(ctx.rng.choice(keys), 80, delay=0 if i == 0 else 120) for i in range(5)])
@@ -208,8 +270,11 @@ def click_sweep(ctx):
 def menu_poke(ctx):
     steps = []
     keys = ctx.c.all_keys()
+    if ctx.c.start:                            # the text names the key: take turns through them
+        i = ctx.mem["poke_i"] = ctx.mem.get("poke_i", -1) + 1
+        return seq(tap(ctx.c.start[i % len(ctx.c.start)], 80))
     for k in ("Enter", "Space"):
-        if k in keys or not keys:
+        if k not in ctx.c.avoid and (k in keys or not keys):
             steps += tap(k, 80, delay=100 if steps else 0)
     if ctx.c.mouse and not steps:
         steps += click(ctx.w // 2, ctx.h // 2)
@@ -223,11 +288,18 @@ MACROS = {m.name: m for m in [
     Macro("track_fire", track_fire, ("lr", "fire"), reactive=True),
     Macro("dodge", dodge, ("lr",), reactive=True),
     Macro("arrow_walk", arrow_walk, ("move",)),
+    Macro("aim_fire", aim_fire, ("aim",), reactive=True),
+    Macro("twin_stick", twin_stick, ("shoot",)),
+    Macro("drive", drive, ("accel",)),
+    Macro("place", place, ("pick", "mouse")),
     Macro("key_mash", key_mash, ("keys",)),
     Macro("click_outliers", click_outliers, ("mouse",), reactive=True),
     Macro("click_motion", click_motion, ("mouse",), reactive=True),
     Macro("click_sweep", click_sweep, ("mouse",)),
 ]}
+
+# The text itself asks for these, whatever the genre.
+TOLD_PRIORS = {"aim_fire": (6, 1), "twin_stick": (6, 1), "drive": (6, 1)}
 
 # Prior beliefs (alpha, beta) per genre. Unlisted macros start at (1, 1).
 GENRE_PRIORS = {

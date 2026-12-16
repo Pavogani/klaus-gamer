@@ -15,7 +15,7 @@ import numpy as np
 from PIL import Image
 
 from .compat import Action
-from .macros import click, seq, tap
+from .macros import click, seq, state, tap
 
 WORK_W = 800               # analysis width in pixels
 CELL = 5                   # grid cell, in analysis pixels
@@ -114,9 +114,41 @@ class Menu:
     seen: float = 0.0              # menu was last on screen
 
 
+def swipe(direction: str, w: int, h: int) -> Action:
+    dx, dy = {"left": (-1, 0), "right": (1, 0), "up": (0, -1), "down": (0, 1)}[direction]
+    at = [(int(w / 2 + dx * w * k), int(h / 2 + dy * h * k)) for k in (-0.25, -0.1, 0.05, 0.25)]
+    return seq([state((), 50, (), at[0])] + [state((), 100, ["left"], p) for p in at])
+
+
+def clicked(action: Action | None) -> tuple | None:
+    """Where an action first presses the left button, if it does."""
+    for st in (action.params.get("steps") or ()) if action is not None else ():
+        if "left" in st["buttons"] and "x" in st:
+            return st["x"], st["y"]
+    return None
+
+
 class Starter:
+    LINK_PX = 25           # a click this close to a link is the same link
+
     def __init__(self):
+        self.links: list[tuple] = []           # clicks that left the page
         self.reset()
+
+    def new_game(self):
+        self.links = []
+        self.reset()
+
+    def left_page(self):
+        """The page was left and loaded again. Before any play, our last click was a link."""
+        spot = clicked(self.pending or (self.now.last if self.now else None))
+        if spot and not any(m.good for m in self.menus):
+            self.links.append(spot)
+        self.reset()
+
+    def is_link(self, action) -> bool:
+        spot = clicked(action)
+        return spot is not None and any(abs(spot[0] - x) + abs(spot[1] - y) < self.LINK_PX for x, y in self.links)
 
     def reset(self):
         self.menus: list[Menu] = []
@@ -138,13 +170,19 @@ class Starter:
         scale = w / WORK_W
         clicks = [seq(click(int((b.x0 + b.x1) / 2 * scale), int((b.y0 + b.y1) / 2 * scale)))
                   for b in start_buttons(blocks, gray.shape)]
-        keys = [seq(tap(k, 100)) for k in ("Space", "Enter")]
+        named = [seq(tap(k, 100)) for k in controls.start[:4]]
+        if controls.swipe_start:
+            named.insert(0, swipe(controls.swipe_start, w, int(gray.shape[0] * scale)))
+        keys = [seq(tap(k, 100)) for k in ("Space", "Enter")
+                if k not in controls.start and k not in controls.avoid]
         centre = [seq(click(w // 2, int(gray.shape[0] / 2 * scale)))]
         t = text.lower()
         key_start = any(f"{k} to {v}" in t for k in ("space", "enter", "key") for v in ("start", "begin", "play"))
-        if controls.mouse and not key_start:
-            return clicks[:3] + keys + centre + clicks[3:]
-        return keys + clicks + centre
+        if controls.mouse and not key_start and not named:
+            tries = clicks[:3] + keys + centre + clicks[3:]
+        else:
+            tries = named + keys + clicks + centre
+        return [a for a in tries if not self.is_link(a)]
 
     @staticmethod
     def _is_menu(gray, prev, blocks) -> bool:
@@ -198,7 +236,12 @@ class Starter:
         blocks = find_blocks(gray)
         if not self._is_menu(gray, prev, blocks):
             if first and "start" in text.lower():          # no readable menu, but one is mentioned
-                return seq(tap("Space", 100), tap("Enter", 100, delay=100))
+                if controls.swipe_start:
+                    return swipe(controls.swipe_start, img.width, img.height)
+                if controls.start:
+                    return seq(tap(controls.start[0], 100))
+                keys = [k for k in ("Space", "Enter") if k not in controls.avoid]
+                return seq(*[tap(k, 100, delay=100 * i) for i, k in enumerate(keys)])
             self.searching = not first and self.searching
             return None
         tries = self._attempts(controls, text, gray, blocks, img.width)
