@@ -57,6 +57,7 @@ class Perception:
 
     def reset_game(self):
         self.prev: np.ndarray | None = None
+        self.img: Image.Image | None = None     # the latest frame, decoded
         self.static_s = 0.0
         self.last_t = None
         self.cell_change_count = np.zeros((GY, GX), dtype=np.float32)
@@ -65,7 +66,7 @@ class Perception:
     # ------------------------------------------------------------------ main
     def update(self, obs) -> Percept:
         info = getattr(obs, "info", {}) or {}
-        img = decode(obs.image)
+        img = self.img = decode(obs.image)
         w, h = int(info.get("width", img.width)), int(info.get("height", img.height))
         cur = small_rgb(img)
         p = Percept(width=w, height=h)

@@ -1,9 +1,7 @@
 """Stand-in for the competition's gga.protocol.
 
-Built from public sources (Dec 16, 2026): the Data tab, the two official starter
-notebooks, and the public 0.429 notebook. Formats those show in use are marked as such
-in kaggle/RECONCILE.md; the rest is still a best guess until gga/protocol.py itself can
-be downloaded and diffed against this file.
+Parameter names and limits follow gga/protocol.py (API 1.3), read on Dec 16, 2026.
+What is still simplified is listed in kaggle/RECONCILE.md.
 """
 from __future__ import annotations
 
@@ -54,10 +52,11 @@ def default_tools(width: int, height: int) -> list[ToolSpec]:
     return [
         ToolSpec("click", "Click at (x, y).", {**xy, "button": {"type": "string"}}),
         ToolSpec("move", "Move the mouse to (x, y).", xy),
-        ToolSpec("drag", "Drag from (x1, y1) to (x2, y2).",
-                 {"x1": xy["x"], "y1": xy["y"], "x2": xy["x"], "y2": xy["y"]}),
-        ToolSpec("scroll", "Scroll at (x, y).", {**xy, "delta_y": {"type": "integer"}}),
-        ToolSpec("press_key", "Press a key, optionally holding it.", {"key": {"type": "string"}, **dur}),
+        ToolSpec("drag", "Drag from (x, y) to (x2, y2).",
+                 {**xy, "x2": xy["x"], "y2": xy["y"], "hold_ms": dur["duration_ms"]}),
+        ToolSpec("scroll", "Scroll at (x, y).", {**xy, "dy": {"type": "integer"}, "dx": {"type": "integer"}}),
+        ToolSpec("press_key", "Press a key, optionally holding it.",
+                 {"key": {"type": "string"}, "hold_ms": dur["duration_ms"]}),
         ToolSpec("hold_keys", "Hold several keys for duration_ms.",
                  {"keys": {"type": "array"}, **dur}),
         ToolSpec("key_down", "Put a key down.", {"key": {"type": "string"}}),

@@ -25,6 +25,7 @@ from .compat import Action
 from .controls import guess_genre, parse_controls
 from .macros import GENRE_PRIORS, MACROS, WINDOW_MS, Ctx, menu_poke
 from .perception import Perception, decode
+from .starter import Starter
 
 STUCK_S = 4.0
 
@@ -35,6 +36,7 @@ class Agent:
         self.memory = CrossGameMemory()
         self.coach = make_coach()
         self.perc = Perception()
+        self.starter = Starter()
         self.game_index = -1
         self.last_elapsed = None
         self.log = []          # one dict per finished game (for local analysis)
@@ -50,6 +52,7 @@ class Agent:
         self.game_index += 1
         self.rng = random.Random(self.seed + self.game_index)
         self.perc.reset_game()
+        self.starter.reset()
         self.coach.reset()
         info = (getattr(obs, "info", None) or {}) if obs is not None else {}
         self.brief = str(info.get("description", ""))
@@ -75,11 +78,15 @@ class Agent:
     # ------------------------------------------------------------------ main entry
     def step(self, obs, tools=None):
         t = float(getattr(obs, "elapsed_s", 0.0) or 0.0)
-        if self.last_elapsed is None or t < self.last_elapsed - 0.5:
+        receipt = getattr(obs, "last_action", None) or {}
+        # A new game starts its clock again and has no previous reply to report.
+        if self.last_elapsed is None or t < self.last_elapsed - 0.5 or (not receipt and self.decisions):
             self._new_game(obs)
+        elif any(d.get("code") in ("reload", "relaunch") for d in receipt.get("dropped") or ()
+                 if isinstance(d, dict)):
+            self.starter.reset()               # the game itself restarted: back to its menu
         self.last_elapsed = t
         self.decisions += 1
-        receipt = getattr(obs, "last_action", None) or {}
         if receipt.get("ok") is False:
             self.refused += 1
             if self.refused <= 5:
@@ -100,15 +107,22 @@ class Agent:
             jpg = obs.image if isinstance(obs.image, (bytes, bytearray)) else self._to_jpeg(obs.image)
             self.coach.submit(jpg, self.brief, self.controls_text, self.arms, t)
 
-        # Start screens: poke once at the start if the brief mentions starting.
-        if self.decisions == 1 and "start" in (self.brief + self.controls_text).lower():
-            return menu_poke(ctx)
+        # Start screens, and the same screens again after a game over.
+        frames = getattr(obs, "frames", None) or []
+        starting = self.starter.step(self.perc.img, t, self.c, self.brief + " " + self.controls_text,
+                                     decode(frames[0]) if self.decisions == 1 and len(frames) > 1 else None)
+        if starting is not None:
+            self.macro, self.window_end = None, -1.0       # not the strategy's doing
+            self.win_signal, self.win_decisions, self.win_resets = 0.0, 0, 0
+            self.perc.static_s = 0.0
+            return starting
 
         # Stuck: nothing moving for a while and no reward in this window.
         if p.static_s > STUCK_S and self.win_signal == 0:
             self._close_window(force_zero=True)
             self.perc.static_s = 0.0
             self.stuck_pokes += 1
+            self.starter.search(t)             # perhaps a menu or a game-over screen
             if self.stuck_pokes % 3 == 1:
                 return menu_poke(ctx)
 

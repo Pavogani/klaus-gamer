@@ -22,6 +22,18 @@ FRAME_MS = 50
 MAX_SEQUENCE_STEPS = 200
 STEP_FIELDS = {"keys", "buttons", "x", "y", "duration_ms"}
 BUTTONS = {"left", "middle", "right"}
+TOOL_FIELDS = {             # required, optional; anything else is refused
+    "click": ({"x", "y"}, {"button"}),
+    "move": ({"x", "y"}, set()),
+    "drag": ({"x", "y", "x2", "y2"}, {"hold_ms", "button"}),
+    "scroll": ({"x", "y", "dy"}, {"dx"}),
+    "press_key": ({"key"}, {"hold_ms"}),
+    "hold_keys": ({"keys", "duration_ms"}, set()),
+    "key_down": ({"key"}, set()),
+    "key_up": ({"key"}, set()),
+    "wait": ({"duration_ms"}, {"release_inputs"}),
+    "sequence": ({"steps"}, set()),
+}
 
 
 def ms_to_frames(ms: float) -> int:
@@ -101,6 +113,11 @@ class InputExecutor:
     def _compile(self, action: Action, start: int) -> list:
         tool, p = action.tool, dict(action.params or {})
         out: list = []
+        if tool not in TOOL_FIELDS:
+            raise ValueError(f"unknown tool {tool!r}")
+        need, may = TOOL_FIELDS[tool]
+        if need - set(p) or set(p) - need - may:
+            raise ValueError(f"{tool} takes {sorted(need | may)}, got {sorted(p)}")
         if tool == "sequence":
             return self._compile_steps(p["steps"], start)
         if tool == "wait" and p.get("release_inputs"):
@@ -112,11 +129,11 @@ class InputExecutor:
     def _compile_one(self, a: Action, t: int):
         p = a.params or {}
         if a.tool == "press_key":
-            d = max(1, ms_to_frames(p.get("duration_ms", 100)))
+            d = max(1, ms_to_frames(p.get("hold_ms", 100)))
             k = str(p["key"])
             return [(t, "timed_down", (k,)), (t + d, "timed_up", (k,))], d
         if a.tool == "hold_keys":
-            d = max(1, ms_to_frames(p.get("duration_ms", 200)))
+            d = max(1, ms_to_frames(p["duration_ms"]))
             ks = [str(k) for k in p["keys"]]
             return ([(t, "timed_down", (k,)) for k in ks] +
                     [(t + d, "timed_up", (k,)) for k in ks]), d
@@ -130,13 +147,13 @@ class InputExecutor:
         if a.tool == "move":
             return [(t, "move", self._clamp(p["x"], p["y"]))], 0
         if a.tool == "drag":
-            x, y = self._clamp(p["x1"], p["y1"])
+            x, y = self._clamp(p["x"], p["y"])
             tx, ty = self._clamp(p["x2"], p["y2"])
             return [(t, "move", (x, y)), (t, "mdown", ()), (t + 1, "move", (tx, ty)),
                     (t + 2, "mup", ())], 3
         if a.tool == "scroll":
             x, y = self._clamp(p["x"], p["y"])
-            return [(t, "move", (x, y)), (t, "scroll", (int(p.get("delta_y", 100)),))], 1
+            return [(t, "move", (x, y)), (t, "scroll", (int(p["dy"]),))], 1
         if a.tool == "wait":
             return [], ms_to_frames(p.get("duration_ms", 0))
         raise ValueError(f"unknown tool {a.tool!r}")

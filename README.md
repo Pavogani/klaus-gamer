@@ -14,6 +14,7 @@ agent.py                 entry point (defines Agent), what Kaggle loads
 klaus_gamer/
   agent.py               orchestrates the layers; one instance plays all games
   perception.py          model-free vision: change, stuck, motion, odd-one-out, score band
+  starter.py             gets past start screens, and back into play after a game over
   controls.py            reads the brief into usable keys and a genre guess
   macros.py              strategy library (input programs, mostly `sequence`)
   bandit.py              Thompson sampling per game + memory across games
@@ -26,13 +27,14 @@ sim/                     stand-in harness: six original games, same timing rules
   games/                 dash_runner, star_guard, lane_racer, pop_targets, gem_maze, odd_tile
 eval/
   calibrate.py           sets each game's 0 (do nothing) and 1 (oracle x human factor)
+  real_games.py          plays the four real sample games (competition data needed)
   gate.py                eval gate: scores a build, stamps it, compares with the baseline
   calibration.json       current calibration
   baseline.json          current baseline
 tests/                   action-format checks
 kaggle/
   NOTEBOOK.md            the submission notebook cells
-  RECONCILE.md           what to check once the real gga/ files are downloaded
+  RECONCILE.md           the real action format, and where the stand-in is simpler
 ```
 
 ## Quick start (PowerShell on Legends)

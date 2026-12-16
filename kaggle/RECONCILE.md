@@ -1,44 +1,50 @@
-# Reconcile with the real harness
+# The real harness and our stand-in
 
-`sim/protocol.py` and `sim/inputs.py` stand in for `gga/protocol.py`. On Dec 16, 2026
-they were corrected from public sources: the two official starter notebooks
-(`martynaplomecka/gga-starter-*`) and the public 0.429 notebook (`ozertuu/gga-agent-0-429`).
-The competition files themselves were still blocked (rules not accepted on the account).
+Compared with `gga/protocol.py` (API 1.3) on Dec 16, 2026, after the competition files were
+downloaded and checksummed. The files stay outside this repo: competition data may not be
+shared outside the team.
 
-The first build's `sequence` format was wrong. On the corrected harness that build scores
-0.011 with most actions refused, so treat any refused action as a bug: the gate now fails on one.
+The agent plays all four sample games on the real harness with no refused actions. A refused
+action is always a bug, so the gate fails on one.
 
-## Seen in working public notebooks
+## Confirmed
 
 | What | Format |
 |---|---|
 | `obs.image` | JPEG bytes |
 | `obs.frames`, `obs.history` | lists of `(elapsed_s, jpeg)`, oldest first |
-| `obs.frame` | game frame number |
-| `obs.info` | `description`, `controls`, `width`, `height`; some code also reads `game_id`, `fps`, `grid_frames` |
-| `obs.last_action` | dict: `tool`, `ok`, `frame`, `error`, and `dropped` (items with a `code` such as `reload` or `relaunch`) |
-| `sequence` | `{"steps": [{"keys", "buttons", "x", "y", "duration_ms"}]}`: each step is the whole input state; `duration_ms` 0 on the last step holds it until the next action |
-| `click`, `move` | `x`, `y` |
-| `press_key` | `key` |
-| `drag` | `x1`, `y1`, `x2`, `y2` |
-| `wait` | `duration_ms`, `release_inputs` |
+| `obs.last_action` | `tool, ok, error, received_frame, run_frame, wall_latency_s, frame, replaced, dropped, notice`; `{}` before a game's first reply |
+| `dropped` codes `reload` / `relaunch` | the game restarted; the agent looks for its start screen again |
+| `obs.info` | `description, controls, remaining_s, width, height, fps, grid_frames, ...`; `game_id, title, genre` only for the four samples |
+| `sequence` | `{"steps": [{"keys", "buttons", "x", "y", "duration_ms" or "duration_frames"}]}`, 1 to 200 steps, each the whole input state |
+| `press_key` | `key`, optional `hold_ms` |
+| `hold_keys` | `keys`, `duration_ms` |
+| `click` / `move` | `x`, `y` (`click`: optional `button`) |
+| `drag` | `x`, `y`, `x2`, `y2`, optional `hold_ms`, `button` |
+| `scroll` | `x`, `y`, `dy`, optional `dx` |
+| `wait` | `duration_ms`, optional `release_inputs` |
+| Unknown parameters | refused |
 
-## Still to check in gga/protocol.py
+## Where the stand-in is still simpler
 
-| Check | Our assumption |
+| Real harness | Stand-in |
 |---|---|
-| State after a sequence whose last step has a non-zero duration | stays down; our macros always end with an explicit release |
-| Keys held by a sequence when a different tool replies | stay down until released |
-| `scroll` params | `x`, `y`, `delta_y` |
-| `hold_keys`, `press_key` `duration_ms` | accepted (our macros don't use them) |
-| `NAMED_KEYS` | the list in `sim/protocol.py` |
-| `dropped` codes `reload` / `relaunch` | the game restarted; the agent does not handle this yet |
+| A reply must arrive within 3 frames (150 ms) to count at the next decision point | rounds our thinking time up to whole frames |
+| Durations round to the nearest frame, cumulatively | each step rounds up |
+| Held inputs are let go 10 s after a program ends | held until the next reply |
+| At most 8 keys in a step; `scroll` refused while Control or Meta is down | not checked |
+| `duration_frames`, `obs.held`, `obs.program` | not offered |
 
-Then:
+## Running the real games
 
-1. Run one sample game locally with the official runner, from the dataset root:
-   `GGA_HEADLESS=1 python -m gga.game --game off_line --agent path/to/klaus-gamer/agent.py --minutes 1`
-   (needs `pip install playwright==1.60.0 pillow` and `playwright install chromium`).
-2. Watch for refused actions in `obs.last_action`: each one is a parameter mismatch.
-3. Update `sim/protocol.py` and `sim/inputs.py` to match, so the stand-in games stay
-   faithful, then rerun `python eval/calibrate.py` and `python eval/gate.py --update-baseline`.
+```powershell
+.venv\Scripts\python.exe -m pip install playwright==1.60.0
+$env:PLAYWRIGHT_SKIP_BROWSER_GC = "1"     # keep other projects' browsers
+.venv\Scripts\python.exe -m playwright install chromium
+$env:GGA_DATA = "S:\src\Pavogani\kaggle-data\generalist-gaming-agent\data"
+.venv\Scripts\python.exe eval\real_games.py --minutes 10 --jobs 3
+```
+
+The official runner needs Linux, so `eval/real_games.py` drives the same `Game` class
+directly. Kaggle keeps its score readers private; the scores shown are our own readings, for
+comparing builds only. CaveBots has no reading.

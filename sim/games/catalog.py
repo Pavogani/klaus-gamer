@@ -89,7 +89,7 @@ class Runner(Game):
             if x + w > 100:
                 frames_to_reach = (x - 130) / self.speed - 4
                 if 4 <= frames_to_reach <= 9 and self.on_ground():
-                    return Action("press_key", {"key": "Space", "duration_ms": 50})
+                    return Action("press_key", {"key": "Space", "hold_ms": 50})
                 break
         return Action("skip", {})
 
@@ -225,7 +225,7 @@ class Lanes(Game):
         if clear(self.lane) > self.speed * 12 or clear(self.lane) >= clear(best):
             return Action("skip", {})
         key = "ArrowLeft" if best < self.lane else "ArrowRight"
-        return Action("press_key", {"key": key, "duration_ms": 50})
+        return Action("press_key", {"key": key, "hold_ms": 50})
 
 
 # --------------------------------------------------------------------------- whack
@@ -371,7 +371,7 @@ class Gems(Game):
         while q:
             cell, first = q.popleft()
             if cell in self.gems and first:
-                return Action("press_key", {"key": first, "duration_ms": 100})
+                return Action("press_key", {"key": first, "hold_ms": 100})
             for k, (dx, dy) in dirs.items():
                 n = (cell[0] + dx, cell[1] + dy)
                 if self._free(n) and n not in seen and n not in danger:
