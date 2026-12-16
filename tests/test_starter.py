@@ -40,10 +40,12 @@ class FakeGame:
     """Three screens; `play_label` is the button that really starts the game."""
     LABELS = {"home": ["PLAY", "SETTINGS", "CREDITS"], "settings": ["Volume: 3", "Music: 2", "OK"]}
 
-    def __init__(self, play_label="PLAY"):
-        self.screen, self.play_label = "home", play_label
+    def __init__(self, play_label="PLAY", still=False):
+        self.screen, self.play_label, self.still = "home", play_label, still
 
     def draw(self, t):
+        if self.screen == "play" and self.still:       # a quiet game with labels on screen
+            return menu("Energy: 20", ["Build", "Iron: 0"])
         return play(t) if self.screen == "play" else menu(self.screen, self.LABELS[self.screen])
 
     def apply(self, action):
@@ -88,6 +90,20 @@ class StartScreens(unittest.TestCase):
         _, started = run(game, 2, starter=s, t0=60.0)
         self.assertIsNotNone(started)
         self.assertLess(started, 0.3)
+
+    def test_a_still_game_is_not_mistaken_for_a_menu_for_good(self):
+        game = FakeGame(still=True)
+        s, _ = run(game, 30)
+        game.screen = "home"
+        _, started = run(game, 2, starter=s, t0=60.0)
+        self.assertIsNotNone(started)
+        self.assertLess(started, 0.3)
+
+    def test_gets_out_of_settings(self):
+        game = FakeGame()
+        game.screen = "settings"
+        _, started = run(game, 15)
+        self.assertIsNotNone(started)
 
     def test_leaves_a_game_without_a_menu_alone(self):
         s, t = Starter(), 0.2

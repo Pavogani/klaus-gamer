@@ -20,6 +20,8 @@ from .macros import click, seq, tap
 WORK_W = 800               # analysis width in pixels
 CELL = 5                   # grid cell, in analysis pixels
 SETTLE_S = 1.0             # how long an attempt gets before it is judged
+AWAY_S = 10.0              # gone from a menu this long: that action led into play
+MAX_REFILLS = 3            # times a menu's options are tried again when stuck on it
 GIVE_UP_S = 20.0           # start-screen search stops this long after it began
 
 
@@ -74,7 +76,7 @@ def start_buttons(blocks: list[Block], shape) -> list[Block]:
     for b in blocks:
         bw, bh = (b.x1 - b.x0) / w, (b.y1 - b.y0) / h
         cx, cy = (b.x0 + b.x1) / 2 / w, (b.y0 + b.y1) / 2 / h
-        if not (0.04 < bw < 0.5 and 0.025 < bh < 0.2 and (b.x1 - b.x0) > 1.2 * (b.y1 - b.y0)):
+        if not (0.02 < bw < 0.5 and 0.025 < bh < 0.2 and (b.x1 - b.x0) > 1.2 * (b.y1 - b.y0)):
             continue
         # centred, tall enough to be a button rather than a line of text, not the title
         score = 1.0 - 2.5 * abs(cx - 0.5) + min(bh, 0.1) * 4 - (0.6 if cy < 0.2 else 0.0) - cy
@@ -106,6 +108,10 @@ class Menu:
     screen: Screen
     tries: list            # actions not tried here yet
     good: Action | None = None     # the action that led into play
+    all: tuple = ()                # every action, to start over when stuck here
+    refills: int = 0
+    last: Action | None = None     # the latest action tried here, and when this
+    seen: float = 0.0              # menu was last on screen
 
 
 class Starter:
@@ -124,6 +130,9 @@ class Starter:
     def search(self, t: float):
         """Look for a way out again, e.g. because the game looks stuck."""
         self.searching, self.deadline = True, t + GIVE_UP_S / 2
+        menu = self._find(self.prev) if self.prev is not None else None
+        if menu is not None and not menu.tries and menu.refills < MAX_REFILLS:
+            menu.tries, menu.refills = list(menu.all), menu.refills + 1
 
     def _attempts(self, controls, text: str, gray, blocks, w: int) -> list[Action]:
         scale = w / WORK_W
@@ -151,6 +160,7 @@ class Starter:
         if not menu.tries:
             return None
         self.now, self.pending, self.judge_at = menu, menu.tries.pop(0), t + SETTLE_S
+        menu.last = self.pending
         return self.pending
 
     def step(self, img: Image.Image, t: float, controls, text: str, earlier=None) -> Action | None:
@@ -173,6 +183,9 @@ class Starter:
                     return None
         menu = self._find(gray)
         if menu is not None:
+            away, menu.seen = t - menu.seen, t
+            if menu.good is None and menu.last is not None and away > AWAY_S:
+                menu.good = menu.last          # a quiet game can look like one more menu
             if menu.good is not None:
                 return menu.good
             action = self._try(menu, t)
@@ -188,5 +201,6 @@ class Starter:
                 return seq(tap("Space", 100), tap("Enter", 100, delay=100))
             self.searching = not first and self.searching
             return None
-        self.menus.append(Menu(Screen(gray, blocks), self._attempts(controls, text, gray, blocks, img.width)))
+        tries = self._attempts(controls, text, gray, blocks, img.width)
+        self.menus.append(Menu(Screen(gray, blocks), tries, all=tuple(tries), seen=t))
         return self._try(self.menus[-1], t)
