@@ -3,6 +3,13 @@
 Timing follows the Data tab: 20 frames per second (50 ms each). Every reply except
 `skip` replaces what is left of the running inputs, and a timed hold it cuts short
 is released. Keys put down with `key_down` stay down until `key_up`.
+
+A `sequence` step is an input state, not a tool call: {"keys", "buttons", "x", "y",
+"duration_ms"}. Moving to a step presses what is new and lets go of what is missing.
+The last step's state stays until another reply changes it, so duration_ms 0 on the
+last step means "hold this until my next action" (that is how the official starters
+use it). Steps with any other field are refused, so a format mistake shows up here
+as a refused action instead of passing unnoticed.
 """
 from __future__ import annotations
 
@@ -13,6 +20,8 @@ from .protocol import Action
 
 FRAME_MS = 50
 MAX_SEQUENCE_STEPS = 200
+STEP_FIELDS = {"keys", "buttons", "x", "y", "duration_ms"}
+BUTTONS = {"left", "middle", "right"}
 
 
 def ms_to_frames(ms: float) -> int:
@@ -50,7 +59,7 @@ class InputExecutor:
             events = self._compile(action, frame)
         except (KeyError, TypeError, ValueError) as exc:
             self.last_status = {"tool": getattr(action, "tool", None), "ok": False,
-                                "reason": f"refused: {exc}"}
+                                "error": f"refused: {exc}", "frame": frame}
             return self.last_status
         # Replace running inputs: drop pending events, release timed holds.
         self.pending = [p for p in self.pending if p[0] < frame]
@@ -58,8 +67,30 @@ class InputExecutor:
             self.pending.append((frame, "timed_up", (k,)))
         self.pending.extend(events)
         self.pending.sort(key=lambda p: p[0])
-        self.last_status = {"tool": action.tool, "ok": True}
+        self.last_status = {"tool": action.tool, "ok": True, "frame": frame}
         return self.last_status
+
+    def _compile_steps(self, steps, start: int) -> list:
+        if not isinstance(steps, list) or not steps:
+            raise ValueError("sequence needs a non-empty list of steps")
+        if len(steps) > MAX_SEQUENCE_STEPS:
+            raise ValueError(f"sequence has {len(steps)} steps, max {MAX_SEQUENCE_STEPS}")
+        out, cursor = [], start
+        for i, st in enumerate(steps):
+            extra = set(st) - STEP_FIELDS
+            if extra:
+                raise ValueError(f"step {i} has unknown fields {sorted(extra)}")
+            keys = tuple(str(k) for k in st.get("keys", ()))
+            buttons = tuple(st.get("buttons", ()))
+            if set(buttons) - BUTTONS:
+                raise ValueError(f"step {i} has unknown buttons {buttons}")
+            if ("x" in st) != ("y" in st):
+                raise ValueError(f"step {i} needs both x and y, or neither")
+            if "x" in st:
+                out.append((cursor, "move", self._clamp(st["x"], st["y"])))
+            out.append((cursor, "state", (keys, buttons)))
+            cursor += ms_to_frames(st["duration_ms"])
+        return out
 
     def _clamp(self, x, y):
         x, y = int(x), int(y)
@@ -71,20 +102,11 @@ class InputExecutor:
         tool, p = action.tool, dict(action.params or {})
         out: list = []
         if tool == "sequence":
-            steps = p["steps"]
-            if len(steps) > MAX_SEQUENCE_STEPS:
-                raise ValueError(f"sequence has {len(steps)} steps, max {MAX_SEQUENCE_STEPS}")
-            cursor = start
-            for st in steps:
-                cursor += ms_to_frames(st.get("delay_ms", 0))
-                sub = Action(st["tool"], st.get("params", {}))
-                if sub.tool in ("sequence", "skip"):
-                    raise ValueError(f"{sub.tool} is not allowed inside a sequence")
-                evs, length = self._compile_one(sub, cursor)
-                out.extend(evs)
-                cursor += length
-            return out
+            return self._compile_steps(p["steps"], start)
+        if tool == "wait" and p.get("release_inputs"):
+            out.append((start, "state", ((), ())))
         evs, _ = self._compile_one(action, start)
+        evs = out + evs
         return evs
 
     def _compile_one(self, a: Action, t: int):
@@ -108,13 +130,13 @@ class InputExecutor:
         if a.tool == "move":
             return [(t, "move", self._clamp(p["x"], p["y"]))], 0
         if a.tool == "drag":
-            x, y = self._clamp(p["x"], p["y"])
-            tx, ty = self._clamp(p["to_x"], p["to_y"])
+            x, y = self._clamp(p["x1"], p["y1"])
+            tx, ty = self._clamp(p["x2"], p["y2"])
             return [(t, "move", (x, y)), (t, "mdown", ()), (t + 1, "move", (tx, ty)),
                     (t + 2, "mup", ())], 3
         if a.tool == "scroll":
             x, y = self._clamp(p["x"], p["y"])
-            return [(t, "move", (x, y)), (t, "scroll", (int(p.get("dy", 100)),))], 1
+            return [(t, "move", (x, y)), (t, "scroll", (int(p.get("delta_y", 100)),))], 1
         if a.tool == "wait":
             return [], ms_to_frames(p.get("duration_ms", 0))
         raise ValueError(f"unknown tool {a.tool!r}")
@@ -135,6 +157,13 @@ class InputExecutor:
             elif kind == "manual_up":
                 self.manual_down.discard(args[0])
                 self.timed_down.discard(args[0])
+            elif kind == "state":       # a sequence step: exactly these keys and buttons are down
+                keys, buttons = args
+                self.timed_down.clear()
+                self.manual_down = set(keys)
+                if "left" in buttons and not self.mouse_down:
+                    fi.clicks.append(self.mouse)
+                self.mouse_down = "left" in buttons
             elif kind == "move":
                 self.mouse = args
             elif kind == "click":
@@ -149,6 +178,7 @@ class InputExecutor:
         fi.keys_down = set(now)
         # A key tapped down and up within one frame still counts as pressed.
         tapped = {a[0] for _, k, a in due if k in ("timed_down", "manual_down")}
+        tapped |= {key for _, k, a in due if k == "state" for key in a[0] if key not in before}
         fi.pressed = (now - before) | tapped
         fi.mouse, fi.mouse_down = self.mouse, self.mouse_down
         return fi

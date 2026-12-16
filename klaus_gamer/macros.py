@@ -14,29 +14,37 @@ from .compat import Action
 WINDOW_MS = 1000
 
 
-def seq(steps):
-    return Action("sequence", {"steps": steps[:200]})
+# A `sequence` step is the whole input state for duration_ms: the keys and buttons that
+# are down, and (optionally) where the pointer is. What a step leaves out is released.
+MAX_STEPS = 200
+TAP_GAP_MS = 50            # a key or button must be up this long to count as a new press
 
 
-def hold(keys, ms, delay=0):
-    st = {"tool": "hold_keys", "params": {"keys": list(keys), "duration_ms": int(ms)}}
-    if delay:
-        st["delay_ms"] = int(delay)
+def state(keys=(), ms=0, buttons=(), at=None):
+    st = {"keys": list(keys), "buttons": list(buttons), "duration_ms": int(ms)}
+    if at is not None:
+        st["x"], st["y"] = int(at[0]), int(at[1])
     return st
+
+
+def seq(*parts):
+    """Join step lists into one program that ends with everything released."""
+    steps = [st for part in parts for st in part][: MAX_STEPS - 1]
+    return Action("sequence", {"steps": steps + [state()]})
+
+
+def hold(keys, ms):
+    return [state(keys, ms)]
 
 
 def tap(key, ms=60, delay=0):
-    st = {"tool": "press_key", "params": {"key": key, "duration_ms": int(ms)}}
-    if delay:
-        st["delay_ms"] = int(delay)
-    return st
+    """Press and release a key, after `delay` ms with nothing held."""
+    return ([state((), delay)] if delay else []) + [state([key], ms)]
 
 
-def click(x, y, delay=0):
-    st = {"tool": "click", "params": {"x": int(x), "y": int(y)}}
-    if delay:
-        st["delay_ms"] = int(delay)
-    return st
+def click(x, y, delay=TAP_GAP_MS):
+    """One left click, then `delay` ms with the button up."""
+    return [state((), 50, ["left"], (x, y)), state((), delay, (), (x, y))]
 
 
 @dataclass
@@ -84,22 +92,21 @@ def _clamp(ctx, x, y):
 # ------------------------------------------------------------------ key macros
 def jump_rhythm(ctx):
     k = _jump_key(ctx.c)
-    return seq([tap(k, 80, delay=0 if i == 0 else 170) for i in range(4)])
+    return seq(*[tap(k, 80, delay=0 if i == 0 else 170) for i in range(4)])
 
 
 def run_right_jump(ctx):
     r, k = ctx.c.move["right"], _jump_key(ctx.c)
     steps = []
     for _ in range(3):
-        steps.append(hold([r, k] if k else [r], 100))
-        steps.append(hold([r], 230))
+        steps += hold([r, k] if k else [r], 100) + hold([r], 230)
     return seq(steps)
 
 
 def strafe_fire(ctx):
     l, r, f = ctx.c.move["left"], ctx.c.move["right"], ctx.c.fire
     first, second = (l, r) if ctx.rng.random() < 0.5 else (r, l)
-    return seq([hold([first, f], 300), hold([second, f], 300), hold([f], 200), hold([first, f], 200)])
+    return seq(hold([first, f], 300), hold([second, f], 300), hold([f], 200), hold([first, f], 200))
 
 
 def _player_x(ctx):
@@ -119,14 +126,14 @@ def track_fire(ctx):
     px = _player_x(ctx)
     threats = [b for b in ctx.p.motion_blobs if ctx.h * 0.1 < b[1] < ctx.h * 0.8]
     if not threats:
-        return seq([hold([f], 200)])
+        return seq(hold([f], 200))
     tx = max(threats, key=lambda b: b[1])[0]
     keys = [f]
     if tx < px - 15:
         keys.append(l)
     elif tx > px + 15:
         keys.append(r)
-    return seq([hold(keys, 200)])
+    return seq(hold(keys, 200))
 
 
 def dodge(ctx):
@@ -141,9 +148,9 @@ def dodge(ctx):
     right_load = sum(s for x, y, s in ahead if px + reach < x < px + 3 * reach)
     can_left, can_right = px > ctx.w * 0.25, px < ctx.w * 0.75
     if can_left and (left_load < right_load or not can_right):
-        return seq([tap(l, 60)])
+        return seq(tap(l, 60))
     if can_right:
-        return seq([tap(r, 60)])
+        return seq(tap(r, 60))
     return Action("skip", {})
 
 
@@ -153,12 +160,12 @@ def arrow_walk(ctx):
     if cur not in dirs or ctx.mem.get("walk_stalled") or ctx.rng.random() < 0.25:
         cur = ctx.rng.choice(dirs)
     ctx.mem["walk_dir"] = cur
-    return seq([hold([ctx.c.move[cur]], 400), hold([ctx.c.move[cur]], 400)])
+    return seq(hold([ctx.c.move[cur]], 800))
 
 
 def key_mash(ctx):
     keys = ctx.c.all_keys()
-    return seq([tap(ctx.rng.choice(keys), 80, delay=0 if i == 0 else 120) for i in range(5)])
+    return seq(*[tap(ctx.rng.choice(keys), 80, delay=0 if i == 0 else 120) for i in range(5)])
 
 
 # ------------------------------------------------------------------ mouse macros
@@ -176,7 +183,7 @@ def click_outliers(ctx):
     _remember_clicks(ctx, pts)
     if not pts:
         return Action("skip", {})
-    return seq([click(*_clamp(ctx, x, y)) for x, y in pts])
+    return seq(*[click(*_clamp(ctx, x, y)) for x, y in pts])
 
 
 def click_motion(ctx):
@@ -184,7 +191,7 @@ def click_motion(ctx):
     _remember_clicks(ctx, pts)
     if not pts:
         return Action("skip", {})
-    return seq([click(*_clamp(ctx, x, y)) for x, y in pts])
+    return seq(*[click(*_clamp(ctx, x, y)) for x, y in pts])
 
 
 def click_sweep(ctx):
@@ -195,7 +202,7 @@ def click_sweep(ctx):
         gx, gy = j % 6, (j // 6) % 5
         pts.append(((gx + 0.5) * ctx.w / 6, (gy + 0.8) * ctx.h / 5.5))
     ctx.mem["sweep_i"] = i + 4
-    return seq([click(*_clamp(ctx, x, y), delay=0 if n == 0 else 200) for n, (x, y) in enumerate(pts)])
+    return seq(*[click(*_clamp(ctx, x, y), delay=200) for x, y in pts])
 
 
 def menu_poke(ctx):
@@ -203,9 +210,9 @@ def menu_poke(ctx):
     keys = ctx.c.all_keys()
     for k in ("Enter", "Space"):
         if k in keys or not keys:
-            steps.append(tap(k, 80, delay=100 if steps else 0))
+            steps += tap(k, 80, delay=100 if steps else 0)
     if ctx.c.mouse and not steps:
-        steps.append(click(ctx.w // 2, ctx.h // 2))
+        steps += click(ctx.w // 2, ctx.h // 2)
     return seq(steps) if steps else Action("skip", {})
 
 

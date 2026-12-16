@@ -3,6 +3,14 @@
 Cell layout for a submission, following the competition's Data tab (read Dec 15, 2026).
 Nothing here runs until you've joined the competition and attached its dataset.
 
+## Public score versus final rank
+
+The public board averages 16 games, 4 of them the sample games. The private board, which
+decides the rank, has none of the sample games. The 0.429 public notebook plays those four
+with scripted solvers. If the solvers score about 1.0 (their authors' local result), its
+average on the 12 hidden public games is about (0.429 x 16 - 4) / 12 = 0.24. Compare builds
+on that hidden-game figure, not on the headline score.
+
 ## Before the first run
 
 1. Join the competition and accept the rules (your step), and phone-verify your Kaggle account

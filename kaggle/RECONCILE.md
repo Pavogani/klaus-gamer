@@ -1,22 +1,38 @@
-# Reconcile with the real harness (first job after joining)
+# Reconcile with the real harness
 
-`sim/protocol.py` and `sim/inputs.py` were written from the Data tab's description,
-before the competition files could be downloaded. Once the dataset is attached, check
-these against `gga/protocol.py` and fix whatever differs. Each item names the file
-that depends on it.
+`sim/protocol.py` and `sim/inputs.py` stand in for `gga/protocol.py`. On Dec 16, 2026
+they were corrected from public sources: the two official starter notebooks
+(`martynaplomecka/gga-starter-*`) and the public 0.429 notebook (`ozertuu/gga-agent-0-429`).
+The competition files themselves were still blocked (rules not accepted on the account).
 
-| Check in gga/protocol.py | Our assumption | Depends on it |
-|---|---|---|
-| `Observation.image` type | JPEG bytes (perception also accepts base64 text, PIL, numpy) | `klaus_gamer/perception.py: decode` |
-| `obs.frames` / `obs.history` types | lists of JPEG bytes | `perception.py: _motion` |
-| `obs.info` keys | `description`, `controls`, `remaining_s`, `width`, `height` | `agent.py: _new_game`, `perception.py` |
-| `obs.elapsed_s` | seconds since this game started | `agent.py: step` (new-game detection) |
-| `obs.last_action` shape | dict with `ok` and `reason` | not used yet |
-| `sequence` params | `{"steps": [{"tool", "params", "delay_ms"}]}` | `macros.py: seq, tap, hold, click` |
-| `press_key` params | `key`, optional `duration_ms` | `macros.py: tap` |
-| `hold_keys` params | `keys` (list), `duration_ms` | `macros.py: hold` |
-| `click` params | `x`, `y` (viewport pixels) | `macros.py: click` |
-| Key names | `ArrowLeft` ... `Space`, `Enter`, single characters | `controls.py` |
+The first build's `sequence` format was wrong. On the corrected harness that build scores
+0.011 with most actions refused, so treat any refused action as a bug: the gate now fails on one.
+
+## Seen in working public notebooks
+
+| What | Format |
+|---|---|
+| `obs.image` | JPEG bytes |
+| `obs.frames`, `obs.history` | lists of `(elapsed_s, jpeg)`, oldest first |
+| `obs.frame` | game frame number |
+| `obs.info` | `description`, `controls`, `width`, `height`; some code also reads `game_id`, `fps`, `grid_frames` |
+| `obs.last_action` | dict: `tool`, `ok`, `frame`, `error`, and `dropped` (items with a `code` such as `reload` or `relaunch`) |
+| `sequence` | `{"steps": [{"keys", "buttons", "x", "y", "duration_ms"}]}`: each step is the whole input state; `duration_ms` 0 on the last step holds it until the next action |
+| `click`, `move` | `x`, `y` |
+| `press_key` | `key` |
+| `drag` | `x1`, `y1`, `x2`, `y2` |
+| `wait` | `duration_ms`, `release_inputs` |
+
+## Still to check in gga/protocol.py
+
+| Check | Our assumption |
+|---|---|
+| State after a sequence whose last step has a non-zero duration | stays down; our macros always end with an explicit release |
+| Keys held by a sequence when a different tool replies | stay down until released |
+| `scroll` params | `x`, `y`, `delta_y` |
+| `hold_keys`, `press_key` `duration_ms` | accepted (our macros don't use them) |
+| `NAMED_KEYS` | the list in `sim/protocol.py` |
+| `dropped` codes `reload` / `relaunch` | the game restarted; the agent does not handle this yet |
 
 Then:
 
@@ -26,5 +42,3 @@ Then:
 2. Watch for refused actions in `obs.last_action`: each one is a parameter mismatch.
 3. Update `sim/protocol.py` and `sim/inputs.py` to match, so the stand-in games stay
    faithful, then rerun `python eval/calibrate.py` and `python eval/gate.py --update-baseline`.
-4. Read the two official starter notebooks and the 0.429 public notebook for anything
-   the Data tab left out (sequence format, tool limits, timing quirks).

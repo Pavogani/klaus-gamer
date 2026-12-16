@@ -29,6 +29,7 @@ eval/
   gate.py                eval gate: scores a build, stamps it, compares with the baseline
   calibration.json       current calibration
   baseline.json          current baseline
+tests/                   action-format checks
 kaggle/
   NOTEBOOK.md            the submission notebook cells
   RECONCILE.md           what to check once the real gga/ files are downloaded
@@ -45,7 +46,10 @@ pip install -r requirements.txt
 python -m sim.play --agent agent.py --game all --minutes 1
 
 # the gate: score this build and compare with eval/baseline.json
-python eval/gate.py --minutes 2 --seeds 0,1,2 --jobs 3 --latency-ms 20
+python eval/gate.py --minutes 2 --seeds 0,1,2,3,4,5,6,7 --jobs 8 --latency-ms 20
+
+# action-format checks
+python -m unittest discover -s tests
 
 # try a game yourself
 python -m sim.view --game dash_runner --minutes 2
@@ -65,17 +69,21 @@ $env:KG_COACH_MODEL = "your-model-name"
 python eval/gate.py --minutes 2
 ```
 
-## Baseline (Dec 15, 2026, stand-in games, 2 min x 3 seeds)
+## Baseline (Dec 16, 2026, stand-in games, 2 min x 8 seeds)
 
 | game | score |
 |---|---|
-| dash_runner | 0.152 |
-| star_guard | 0.107 |
-| lane_racer | 0.000 |
-| pop_targets | 0.833 |
-| gem_maze | 0.208 |
-| odd_tile | 0.147 |
-| **mean** | **0.241** |
+| dash_runner | 0.122 |
+| star_guard | 0.170 |
+| lane_racer | 0.125 |
+| pop_targets | 0.823 |
+| gem_maze | 0.195 |
+| odd_tile | 0.132 |
+| **mean** | **0.261** |
+
+The Dec 15 baseline (0.241, 3 seeds) used an action format the real harness does not
+accept; see kaggle/RECONCILE.md. Three seeds are noisy (one lucky lane_racer run moved the
+mean to 0.298), so compare builds on 8.
 
 These are stand-in games, so the number only tracks progress between builds. It is not
 a prediction of the Kaggle score.

@@ -10,8 +10,8 @@ Usage:
     python eval/gate.py --update-baseline        # record this build as the baseline
     python eval/gate.py --minutes 10 --seeds 0,1,2,3 --jobs 4
 
-Exit code 0 = pass, 1 = fail (mean dropped by more than --tol, or one game
-dropped by more than --game-tol), 2 = no calibration yet.
+Exit code 0 = pass, 1 = fail (mean dropped by more than --tol, one game dropped by
+more than --game-tol, or any action was refused), 2 = no calibration yet.
 """
 from __future__ import annotations
 
@@ -81,8 +81,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--agent", default=str(ROOT / "agent.py"))
     ap.add_argument("--minutes", type=float, default=2.0)
-    ap.add_argument("--seeds", default="0,1,2")
-    ap.add_argument("--jobs", type=int, default=3)
+    ap.add_argument("--seeds", default="0,1,2,3,4,5,6,7")
+    ap.add_argument("--jobs", type=int, default=8)
     ap.add_argument("--latency-ms", type=float, default=None,
                     help="charge a fixed think time instead of the measured one (repeatable runs)")
     ap.add_argument("--tol", type=float, default=0.01)
@@ -115,6 +115,7 @@ def main(argv=None):
         games[gid] = {"score": round(sum(norms) / len(norms), 4),
                       "raw_mean": round(sum(vals) / len(vals), 3),
                       "latency_ms": max(per_seed[s][gid]["latency_ms"] for s in seeds),
+                      "refused": sum(per_seed[s][gid]["refused"] for s in seeds),
                       "timed_out": any(per_seed[s][gid]["timed_out"] for s in seeds)}
     mean = round(sum(g["score"] for g in games.values()) / len(games), 4)
     result = {"mean": mean, "games": games, "per_seed": per_seed,
@@ -129,6 +130,11 @@ def main(argv=None):
     for gid, g in games.items():
         print(f"{gid:14s} {g['score']:6.3f} {g['raw_mean']:9.2f} {g['latency_ms']:6.1f}")
     print(f"{'MEAN':14s} {mean:6.3f}    (saved {out_path.relative_to(ROOT)})")
+
+    refused = {gid: g["refused"] for gid, g in games.items() if g["refused"]}
+    if refused:
+        print(f"GATE FAIL: actions refused by the harness {refused}")
+        return 1
 
     base_path = EVAL / "baseline.json"
     if a.update_baseline:

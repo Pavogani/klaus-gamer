@@ -1,10 +1,9 @@
 """Stand-in for the competition's gga.protocol.
 
-Built from the Kaggle Data tab description (read Dec 15, 2026), because the real
-gga/ package only downloads after joining the competition. Field and tool names
-match the Data tab; exact types and parameter names are a best guess.
-Once gga/protocol.py is downloaded, diff it against this file and fix any mismatch
-(see kaggle/RECONCILE.md).
+Built from public sources (Dec 16, 2026): the Data tab, the two official starter
+notebooks, and the public 0.429 notebook. Formats those show in use are marked as such
+in kaggle/RECONCILE.md; the rest is still a best guess until gga/protocol.py itself can
+be downloaded and diffed against this file.
 """
 from __future__ import annotations
 
@@ -40,11 +39,12 @@ class ToolSpec:
 @dataclass
 class Observation:
     image: Any                      # JPEG bytes of the current frame
-    frames: list = field(default_factory=list)    # frames since the previous decision point
-    history: list = field(default_factory=list)   # up to 8 earlier frames
-    info: dict = field(default_factory=dict)      # description, controls, remaining_s, width, height
-    last_action: dict | None = None               # how the previous reply went
+    frames: list = field(default_factory=list)    # (elapsed_s, jpeg) since the previous decision point
+    history: list = field(default_factory=list)   # up to 8 earlier (elapsed_s, jpeg)
+    info: dict = field(default_factory=dict)      # description, controls, remaining_s, width, height, fps
+    last_action: dict | None = None               # how the previous reply went: tool, ok, error, frame
     elapsed_s: float = 0.0
+    frame: int | None = None                      # game frame of this observation
 
 
 def default_tools(width: int, height: int) -> list[ToolSpec]:
@@ -54,16 +54,19 @@ def default_tools(width: int, height: int) -> list[ToolSpec]:
     return [
         ToolSpec("click", "Click at (x, y).", {**xy, "button": {"type": "string"}}),
         ToolSpec("move", "Move the mouse to (x, y).", xy),
-        ToolSpec("drag", "Drag from (x, y) to (to_x, to_y).",
-                 {**xy, "to_x": xy["x"], "to_y": xy["y"]}),
-        ToolSpec("scroll", "Scroll at (x, y).", {**xy, "dy": {"type": "integer"}}),
+        ToolSpec("drag", "Drag from (x1, y1) to (x2, y2).",
+                 {"x1": xy["x"], "y1": xy["y"], "x2": xy["x"], "y2": xy["y"]}),
+        ToolSpec("scroll", "Scroll at (x, y).", {**xy, "delta_y": {"type": "integer"}}),
         ToolSpec("press_key", "Press a key, optionally holding it.", {"key": {"type": "string"}, **dur}),
         ToolSpec("hold_keys", "Hold several keys for duration_ms.",
                  {"keys": {"type": "array"}, **dur}),
         ToolSpec("key_down", "Put a key down.", {"key": {"type": "string"}}),
         ToolSpec("key_up", "Release a key.", {"key": {"type": "string"}}),
-        ToolSpec("wait", "Replace running inputs, then idle.", dur),
-        ToolSpec("sequence", "Timed program of up to 200 steps that runs while you think.",
-                 {"steps": {"type": "array", "maxItems": 200}}),
+        ToolSpec("wait", "Replace running inputs, then idle.",
+                 {**dur, "release_inputs": {"type": "boolean"}}),
+        ToolSpec("sequence", "Timed program of up to 200 steps that runs while you think. Each step "
+                 "is the full input state: the keys and buttons that are down, and the pointer.",
+                 {"steps": {"type": "array", "maxItems": 200, "items": {"type": "object", "properties": {
+                     "keys": {"type": "array"}, "buttons": {"type": "array"}, **xy, **dur}}}}),
         ToolSpec("skip", "Change nothing.", {}),
     ]

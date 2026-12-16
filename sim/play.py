@@ -91,8 +91,8 @@ def play_game(agent, game_id: str, minutes: float, seed: int = 0,
     decisions = refused = 0
     lat_sum = 0.0
     last_status = None
-    history_pool: list[bytes] = []
-    recent: list = []          # last DECISION_EVERY rendered frames
+    history_pool: list = []    # (elapsed_s, jpeg)
+    recent: list = []          # last DECISION_EVERY rendered frames, as (elapsed_s, image)
     timed_out = False
 
     def advance(to_frame: int):
@@ -103,14 +103,14 @@ def play_game(agent, game_id: str, minutes: float, seed: int = 0,
             best = max(best, game.value)
             frame += 1
             if frame % DECISION_EVERY == 0:
-                history_pool.append(jpeg(game.render(), 60))
+                history_pool.append((frame / FPS, jpeg(game.render(), 60)))
             if to_frame - frame < DECISION_EVERY:
-                recent.append(game.render())
+                recent.append((frame / FPS, game.render()))
 
     advance(DECISION_EVERY)
     while frame < total_frames:
         cur = game.render()
-        frames = [jpeg(im) for im in recent[-DECISION_EVERY:]] or [jpeg(cur)]
+        frames = [(t, jpeg(im)) for t, im in recent[-DECISION_EVERY:]] or [(frame / FPS, jpeg(cur))]
         recent.clear()
         hist = history_pool[:-1]
         if len(hist) > 8:
@@ -120,15 +120,15 @@ def play_game(agent, game_id: str, minutes: float, seed: int = 0,
         obs = Observation(
             image=jpeg(cur), frames=frames, history=hist,
             info={**game.brief(), "remaining_s": (total_frames - frame) / FPS,
-                  "width": game.width, "height": game.height},
-            last_action=last_status, elapsed_s=frame / FPS,
+                  "width": game.width, "height": game.height, "fps": FPS},
+            last_action=last_status, elapsed_s=frame / FPS, frame=frame,
         )
         t0 = time.perf_counter()
         try:
             action = agent.step(obs, tools)
         except Exception as exc:  # an exception plays skip
             action = Action("skip", {})
-            last_status = {"ok": False, "reason": f"exception: {exc!r}"}
+            last_status = {"ok": False, "error": f"exception: {exc!r}"}
         took = time.perf_counter() - t0
         charged = (latency_ms / 1000.0) if latency_ms is not None else took
         decisions += 1
@@ -141,7 +141,7 @@ def play_game(agent, game_id: str, minutes: float, seed: int = 0,
         advance(effect)
         if not isinstance(action, Action):
             action = Action("skip", {})
-            last_status = {"ok": False, "reason": "unusable reply"}
+            last_status = {"ok": False, "error": "unusable reply"}
         else:
             last_status = ex.apply(action, frame)
         if not last_status.get("ok", True):

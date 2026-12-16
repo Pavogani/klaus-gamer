@@ -22,7 +22,10 @@ TOP_BAND_ROWS = 1          # grid rows treated as the score band (top ~8%)
 
 
 def decode(img_any) -> Image.Image:
-    """Accept JPEG bytes, base64 text, a PIL image or an array."""
+    """Accept JPEG bytes, base64 text, a PIL image or an array; obs.frames and obs.history
+    hold (elapsed_s, jpeg) pairs, so those are accepted too."""
+    if isinstance(img_any, (tuple, list)):
+        img_any = img_any[-1]
     if isinstance(img_any, Image.Image):
         return img_any.convert("RGB")
     if isinstance(img_any, np.ndarray):

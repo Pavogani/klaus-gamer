@@ -38,6 +38,7 @@ class Agent:
         self.game_index = -1
         self.last_elapsed = None
         self.log = []          # one dict per finished game (for local analysis)
+        self.refused = 0       # replies the harness refused (a format mistake if not 0)
         self._new_game(None)
 
     # ------------------------------------------------------------------ game state
@@ -78,6 +79,12 @@ class Agent:
             self._new_game(obs)
         self.last_elapsed = t
         self.decisions += 1
+        receipt = getattr(obs, "last_action", None) or {}
+        if receipt.get("ok") is False:
+            self.refused += 1
+            if self.refused <= 5:
+                print(f"klaus-gamer: refused {receipt.get('tool')}: "
+                      f"{receipt.get('error') or receipt.get('reason')}", flush=True)
 
         p = self.perc.update(obs)
         w, h = p.width, p.height

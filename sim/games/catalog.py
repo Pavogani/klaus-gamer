@@ -275,10 +275,11 @@ class Whack(Game):
         if not self.targets:
             return Action("skip", {})
         t = max(self.targets, key=lambda t: -t[2])
-        steps = [{"tool": "click", "params": {"x": int(t[0]), "y": int(t[1])}}]
-        for o in self.targets:
-            if o is not t:
-                steps.append({"tool": "click", "params": {"x": int(o[0]), "y": int(o[1])}})
+        steps = []
+        for o in [t] + [o for o in self.targets if o is not t]:
+            at = {"keys": [], "x": int(o[0]), "y": int(o[1])}
+            steps.append({**at, "buttons": ["left"], "duration_ms": 50})
+            steps.append({**at, "buttons": [], "duration_ms": 50})
         return Action("sequence", {"steps": steps})
 
 
