@@ -7,6 +7,8 @@ The base is a copy of ozertuu's public "GGA Agent 0.429+" notebook (its own cred
 - while the model server loads, restarts or is gone, Klaus Gamer plays instead of blind probes;
 - a controller the model sends without its CODE: label is used, not dropped;
 - the start step tries the start keys named in the controls first, and never a pause key;
+- number keys can be pressed: "tap 1" no longer parses to nothing;
+- in live games the coach's ACT plays once when its reply arrives (before, only turn games played it);
 - in the scored rerun, a model server that cannot start no longer ends the notebook. In an ordinary
   save it still does, so the problem is seen before submitting.
 Every edit must match exactly once, so a changed base notebook fails here and not on Kaggle.
@@ -79,6 +81,53 @@ EDITS = [
         if info is not None:
             self.candidates = named_first(info["controls"], self.candidates)
         if getattr(self, 'gemma', None) is not None:
+"""),
+    # "tap 1" parsed to nothing (the 1 was taken for a count): number keys could never be pressed
+    ("""        verb = toks[0].lower().rstrip(':')
+        args = toks[1:]
+""", """        verb = toks[0].lower().rstrip(':')
+        args = toks[1:]
+        if verb in ('tap', 'press', 'key', 'hold', 'keys') and args and re.fullmatch(r'\\d(\\+\\S+)?', args[0]):
+            args = ['Digit' + args[0]] + args[1:]
+"""),
+    # live games: the coach's ACT was only a note, never played (pong never pressed its start key "1")
+    ("""        self.ctl_samples = deque(maxlen=3)  # recent views for compile-time controller dry-run
+""", """        self.ctl_samples = deque(maxlen=3)  # recent views for compile-time controller dry-run
+        self.coach_ops, self.coach_until = None, -1.0   # the coach's ACT, played once when its reply arrives
+"""),
+    ("""        if allow_actions:
+            self._ctl_advice(out)
+            self._turn_advice(fields)
+""", """        if allow_actions:
+            before = self.ctl
+            self._ctl_advice(out)
+            self._turn_advice(fields)
+            self._coach_act(fields, before)
+"""),
+    ("""    def _convo_trim(self, info, el):
+""", """    def _coach_act(self, fields, before):
+        \"\"\"Live games: the coach's ACT plays once when its reply arrives, unless a controller it already
+        had keeps playing (a new controller plays after it: the ACT is often its start key).\"\"\"
+        ops = parse_program('ACT: ' + fields['ACT']) if fields.get('ACT') else []
+        moves = any(o.get('op') != 'wait' for o in ops)
+        old_ctl = self.ctl is not None and self.ctl.on and self.ctl is before
+        self.coach_ops = ops if moves and not self.turn_hold and not old_ctl else None
+
+    def _convo_trim(self, info, el):
+"""),
+    ("""        # The coach's controller plays every grid point between model replies (variant C).
+""", """        # The coach's ACT plays once; the controller or the actor goes on when it has run.
+        if self.coach_ops:
+            ops, self.coach_ops = self.coach_ops, None
+            self.mode = 'coach'
+            act = self._send(ops, W, H, el, skey)
+            self.coach_until = el + min(2.0, self.lat_est + self.last_prog_s)
+            return act, 0.0
+        if el < self.coach_until and not refused:
+            self.mode = 'coach'
+            return Action('skip'), 0.0
+
+        # The coach's controller plays every grid point between model replies (variant C).
 """),
 ]
 
