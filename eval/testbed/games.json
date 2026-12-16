@@ -1,0 +1,532 @@
+{
+ "comment": "Our own stand-ins for the hidden games. Open-source games, fetched at these commits by testbed.py; references are rough guesses. See testbed.py.",
+ "default_viewport": [
+  1600,
+  1000
+ ],
+ "default_minutes": 10,
+ "games": {
+  "tetris": {
+   "title": "Tetris",
+   "genre": "Puzzle",
+   "source": "jakesgordon/javascript-tetris",
+   "commit": "e5c0c42f7dac0f3514a55eff656c6e22e95d68ed",
+   "license": "MIT",
+   "held_out": false,
+   "entry": "tetris/index.html",
+   "description": "Stack the falling pieces and clear full rows. Score is the points shown on the left; maximize it.",
+   "controls": "Press Space to start, and again after a game ends. Left and right arrows move the piece, up rotates it, down drops it faster.",
+   "read": "() => Number(score) || 0",
+   "patch": [],
+   "scoring": {
+    "metric": "score",
+    "direction": "maximize",
+    "reference": 4000
+   }
+  },
+  "g2048": {
+   "title": "2048",
+   "genre": "Puzzle",
+   "source": "gabrielecirulli/2048",
+   "commit": "478b6ec346e3787f589e4af751378d06ded4cbbc",
+   "license": "MIT",
+   "held_out": false,
+   "entry": "g2048/index.html",
+   "description": "Slide the tiles; two equal tiles merge into one. Score is the sum of merged tiles in the best game.",
+   "controls": "Arrow keys slide all tiles. Click Try again after a loss.",
+   "read": "() => Number(localStorage.getItem('bestScore')) || 0",
+   "patch": [],
+   "scoring": {
+    "metric": "score",
+    "direction": "maximize",
+    "reference": 6000
+   }
+  },
+  "snakes": {
+   "title": "Snakes",
+   "genre": "Arcade",
+   "source": "jakesgordon/javascript-snakes",
+   "commit": "4ed98daa36d1c219576dabd3e67bc19236ab2b0b",
+   "license": "MIT",
+   "held_out": false,
+   "entry": "snakes/index.html",
+   "description": "Steer the snake to the fruit and do not hit a wall or yourself. Longer snakes earn more per fruit.",
+   "controls": "Arrow keys and Enter choose in the menu; arrow keys steer the snake.",
+   "read": "() => game.score.score || 0",
+   "patch": [],
+   "scoring": {
+    "metric": "score",
+    "direction": "maximize",
+    "reference": 5000
+   }
+  },
+  "asteroids": {
+   "title": "Asteroids",
+   "genre": "Action",
+   "source": "dmcinnes/HTML5-Asteroids",
+   "commit": "930301cbda83ed3b120f64b801d937d077ee2da0",
+   "license": "MIT",
+   "held_out": false,
+   "entry": "asteroids/index.html",
+   "description": "Shoot the drifting rocks and saucers without being hit. Score is points from kills.",
+   "controls": "Press Space to start and to fire. Left and right arrows turn, up thrusts.",
+   "read": "() => Game.score || 0",
+   "patch": [],
+   "scoring": {
+    "metric": "score",
+    "direction": "maximize",
+    "reference": 4000
+   },
+   "viewport": [
+    800,
+    600
+   ]
+  },
+  "invaders": {
+   "title": "Space Invaders",
+   "genre": "Shooter",
+   "source": "dwmkerr/spaceinvaders",
+   "commit": "5f79c6ae4f3cb1fbda0be5cc5212a3a407fa27ee",
+   "license": "MIT",
+   "held_out": false,
+   "entry": "invaders/index.html",
+   "description": "Destroy the rows of invaders before they reach you and avoid their bombs.",
+   "controls": "Press Space to start, to fire and to play again. Left and right arrows move.",
+   "read": "() => game.score || 0",
+   "patch": [],
+   "scoring": {
+    "metric": "score",
+    "direction": "maximize",
+    "reference": 500
+   }
+  },
+  "pacman": {
+   "title": "Pacman",
+   "genre": "Maze",
+   "source": "daleharvey/pacman",
+   "commit": "3acc5e2bb10e93c8f08eceb1562e1a16d672a1c6",
+   "license": "WTFPL",
+   "held_out": false,
+   "entry": "pacman/index.html",
+   "description": "Eat the dots in the maze and avoid the ghosts. Score is points.",
+   "controls": "Press N to start a new game. Arrow keys steer.",
+   "read": "() => globalThis.__kg || 0",
+   "patch": [
+    [
+     "pacman.js",
+     "score += nScore;",
+     "score += nScore; globalThis.__kg=Math.max(globalThis.__kg||0,score);"
+    ]
+   ],
+   "scoring": {
+    "metric": "score",
+    "direction": "maximize",
+    "reference": 4000
+   },
+   "viewport": [
+    640,
+    640
+   ]
+  },
+  "floppybird": {
+   "title": "Floppy Bird",
+   "genre": "Arcade",
+   "source": "nebez/floppybird",
+   "commit": "efd2c7f740299688e524e57bfa3f635c9b857f82",
+   "license": "Apache-2.0",
+   "held_out": true,
+   "entry": "floppybird/index.html",
+   "description": "Fly between the pipes. Score is the most pipes passed in one flight.",
+   "controls": "Click or press Space to flap; click replay after a crash.",
+   "read": "() => Math.max(Number(score) || 0, Number(highscore) || 0)",
+   "patch": [],
+   "scoring": {
+    "metric": "pipes",
+    "direction": "maximize",
+    "reference": 15
+   }
+  },
+  "trex": {
+   "title": "T-Rex Runner",
+   "genre": "Runner",
+   "source": "wayou/t-rex-runner",
+   "commit": "5455bfa408ec6b707c7300ff194b7390733a766d",
+   "license": "BSD-3-Clause",
+   "held_out": false,
+   "entry": "trex/index.html",
+   "description": "Run through the desert and avoid cacti and birds. Score is the best distance.",
+   "controls": "Press Space to start, to jump and to restart after a crash. Down arrow ducks.",
+   "read": "() => Math.round(0.025 * Math.max(Runner.instance_.distanceRan, Runner.instance_.highestScore))",
+   "patch": [],
+   "scoring": {
+    "metric": "distance",
+    "direction": "maximize",
+    "reference": 600
+   },
+   "viewport": [
+    640,
+    400
+   ]
+  },
+  "tower": {
+   "title": "Tower Building",
+   "genre": "Arcade",
+   "source": "iamkun/tower_game",
+   "commit": "c6fa84afe179b661fa71cf7cc8788d0c47ca2875",
+   "license": "MIT",
+   "held_out": true,
+   "entry": "tower/index.html",
+   "description": "Drop swinging blocks to build a tall tower. A well centred block earns more; three misses end the game.",
+   "controls": "Click Start, then click to drop a block.",
+   "read": "() => globalThis.__kg || 0",
+   "patch": [
+    [
+     "index.html",
+     "setGameScore: function (s) {",
+     "setGameScore: function (s) { globalThis.__kg=Math.max(globalThis.__kg||0,Number(s)||0);"
+    ]
+   ],
+   "scoring": {
+    "metric": "score",
+    "direction": "maximize",
+    "reference": 1500
+   }
+  },
+  "radius": {
+   "title": "Radius Raid",
+   "genre": "Shooter",
+   "source": "jackrugile/radius-raid-js13k",
+   "commit": "361ab5166570cfc8a29a4fc15c9afba566117b66",
+   "license": "MIT",
+   "held_out": false,
+   "entry": "radius/index.html",
+   "description": "Blast the waves of enemies before they destroy you. Score is points from kills.",
+   "controls": "Click Play. WASD or arrow keys move, the mouse aims, hold the left button to fire. After a game over, click Play again.",
+   "read": "() => Math.max($.score || 0, ($.storage && $.storage.score) || 0)",
+   "patch": [],
+   "scoring": {
+    "metric": "score",
+    "direction": "maximize",
+    "reference": 10000
+   }
+  },
+  "elematter": {
+   "title": "Elematter",
+   "genre": "Strategy",
+   "source": "jackrugile/elematter-js13k",
+   "commit": "b7c4c0a9e06446a9afacbd605ea1efb0ae3433ae",
+   "license": "MIT",
+   "held_out": true,
+   "entry": "elematter/build/index.html",
+   "description": "Build elemental towers beside the path to stop the waves. Score is the number of enemies destroyed.",
+   "controls": "Click an empty tile and pick a tower to build it; click a tower to upgrade or sell it. Click Play to start the waves.",
+   "read": "() => globalThis.__kg || 0",
+   "patch": [
+    [
+     "build/index.html",
+     "this.state.setFragments(this.value),this.destroy()",
+     "this.state.setFragments(this.value),globalThis.__kg=(globalThis.__kg||0)+1,this.destroy()"
+    ]
+   ],
+   "scoring": {
+    "metric": "kills",
+    "direction": "maximize",
+    "reference": 200
+   }
+  },
+  "racer": {
+   "title": "Outrun Racer",
+   "genre": "Racing",
+   "source": "jakesgordon/javascript-racer",
+   "commit": "3e8a060b5900755db27f899612a74a77427c853e",
+   "license": "MIT",
+   "held_out": false,
+   "entry": "racer/v4.final.html",
+   "description": "Drive as far as you can. Leaving the road or hitting a car or tree slows you down. Score is distance driven.",
+   "controls": "Up arrow accelerates, down brakes, left and right steer.",
+   "read": "() => Math.round((globalThis.__kg || 0) / 100)",
+   "patch": [
+    [
+     "v4.final.html",
+     "position = Util.increase(position, dt * speed, trackLength);",
+     "position = Util.increase(position, dt * speed, trackLength); globalThis.__kg=(globalThis.__kg||0)+dt*speed;"
+    ]
+   ],
+   "scoring": {
+    "metric": "distance",
+    "direction": "maximize",
+    "reference": 55000
+   },
+   "viewport": [
+    1400,
+    800
+   ]
+  },
+  "canvastd": {
+   "title": "Canvas TD",
+   "genre": "Strategy",
+   "source": "tddyco/canvas-td",
+   "commit": "3309b741e7bf86cacb7fd3c1938ac20442c3bbbc",
+   "license": "MIT",
+   "held_out": false,
+   "entry": "canvastd/index.html",
+   "description": "Place turrets to stop the creeps from reaching the end of the path. Score is the number of creeps destroyed.",
+   "controls": "Click a map to start. Press 1 to 4 to choose a turret, then click the field to place it. Enter sends the next wave.",
+   "read": "() => game.kills || 0",
+   "patch": [],
+   "scoring": {
+    "metric": "kills",
+    "direction": "maximize",
+    "reference": 250
+   },
+   "viewport": [
+    820,
+    560
+   ]
+  },
+  "binding": {
+   "title": "The Binding",
+   "genre": "Roguelike",
+   "source": "liyupi/binding-of-isaac-webgame",
+   "commit": "444138dc4e7c865182f7d80ab0201670837f2939",
+   "license": "MIT",
+   "held_out": false,
+   "entry": "binding/index.html",
+   "description": "Fight through the rooms of a dungeon. Score is the number of monsters killed in one run.",
+   "controls": "Click the start button or press Enter. WASD moves, arrow keys shoot, P pauses.",
+   "read": "() => { const s = globalThis.__kgGame.stats; return s ? s.kills : 0; }",
+   "patch": [
+    [
+     "js/main.js",
+     "const game = new Game(cv);",
+     "const game = new Game(cv); globalThis.__kgGame = game;"
+    ]
+   ],
+   "scoring": {
+    "metric": "kills",
+    "direction": "maximize",
+    "reference": 60
+   }
+  },
+  "runekeeper": {
+   "title": "Runekeeper",
+   "genre": "Strategy",
+   "source": "arikwex/runekeeper",
+   "commit": "d32853ec393a6b97cf10a444ccbfa1320f1b62b8",
+   "license": "MIT",
+   "held_out": true,
+   "entry": "runekeeper/game/index.html",
+   "description": "Draw rune symbols to move the runestone into enemies before they reach the tower. Score is enemies slain.",
+   "controls": "Hold the left mouse button and draw a rune shape in the dark area at the bottom: the left half moves the stone up and down, the right half sideways.",
+   "read": "() => globalThis.__kg || 0",
+   "patch": [
+    [
+     "game/index.html",
+     "`${i} ${1==i?",
+     "`${(globalThis.__kg=Math.max(globalThis.__kg||0,i),i)} ${1==i?"
+    ]
+   ],
+   "scoring": {
+    "metric": "kills",
+    "direction": "maximize",
+    "reference": 20
+   }
+  },
+  "blackhole": {
+   "title": "Black Hole Square",
+   "genre": "Puzzle",
+   "source": "Quinten/black-hole-square",
+   "commit": "4a760a0f3d182c833e345937a0fe4b7704afd737",
+   "license": "MIT",
+   "held_out": false,
+   "entry": "blackhole/public/index.html",
+   "description": "Remove every square from each puzzle. Score is the number of different puzzles solved.",
+   "controls": "Drag left to start. Click a square to use it. Drag right to reset the puzzle, drag left to skip it.",
+   "read": "() => (JSON.parse(localStorage.getItem('Black Hole Square Data') || '{}').solved || []).length",
+   "patch": [],
+   "scoring": {
+    "metric": "puzzles",
+    "direction": "maximize",
+    "reference": 15
+   }
+  },
+  "underrun": {
+   "title": "Underrun",
+   "genre": "Shooter",
+   "source": "phoboslab/underrun",
+   "commit": "f933e29152d7fc1ca61d4b3eaa8b29551d7d7a62",
+   "license": "MIT",
+   "held_out": false,
+   "entry": "underrun/index-debug.html",
+   "description": "Fight through a dark facility and reboot its computers. Score is enemies destroyed, plus 5 for each computer.",
+   "controls": "Click to start. WASD or arrow keys move, the mouse aims, hold the left button to fire.",
+   "read": "() => globalThis.__kg || 0",
+   "patch": [
+    [
+     "source/entity-spider.js",
+     "super._kill();",
+     "super._kill(); globalThis.__kg=(globalThis.__kg||0)+1;"
+    ],
+    [
+     "source/entity-sentry.js",
+     "super._kill();",
+     "super._kill(); globalThis.__kg=(globalThis.__kg||0)+1;"
+    ],
+    [
+     "source/entity-cpu.js",
+     "cpus_rebooted++;",
+     "cpus_rebooted++; globalThis.__kg=(globalThis.__kg||0)+5;"
+    ]
+   ],
+   "scoring": {
+    "metric": "points",
+    "direction": "maximize",
+    "reference": 60
+   }
+  },
+  "kaboom": {
+   "title": "Kaboom Minesweeper",
+   "genre": "Puzzle",
+   "source": "pwmarcz/kaboom",
+   "commit": "2c5cc170ae7a2ac6faf4da348e13b50c5c3dddb4",
+   "license": "MIT",
+   "held_out": false,
+   "entry": "kaboom/index.html",
+   "description": "Minesweeper where a careless guess always loses. Score is the most squares revealed in one game (80 clears the board).",
+   "controls": "Left-click reveals a square, right-click flags a mine. Click New game after a loss.",
+   "read": "() => game.numRevealed || 0",
+   "patch": [],
+   "scoring": {
+    "metric": "squares",
+    "direction": "maximize",
+    "reference": 80
+   },
+   "viewport": [
+    1280,
+    900
+   ]
+  },
+  "monkeywarp": {
+   "title": "Monkey Warp",
+   "genre": "Platformer",
+   "source": "cstoquer/MonkeyWarp",
+   "commit": "f24629c3b36fa3d132d5af8714800fb167732683",
+   "license": "MIT",
+   "held_out": false,
+   "entry": "monkeywarp/index.html",
+   "description": "Guide the monkey through each level to the exit, using a teleporting banana. Score is the number of levels finished.",
+   "controls": "WASD moves, K jumps and confirms, hold L to aim the banana and press L again to warp to it, Enter pauses.",
+   "read": "() => Math.max(0, (globalThis.__kgLevels ? globalThis.__kgLevels.size : 0) - 1)",
+   "patch": [
+    [
+     "build/index.js",
+     "$.load=function(t){var e=t+\"/\";",
+     "$.load=function(t){(globalThis.__kgLevels=globalThis.__kgLevels||new Set).add(t);var e=t+\"/\";"
+    ]
+   ],
+   "scoring": {
+    "metric": "levels",
+    "direction": "maximize",
+    "reference": 5
+   },
+   "viewport": [
+    800,
+    640
+   ]
+  },
+  "huggers": {
+   "title": "Space Huggers",
+   "genre": "Platformer",
+   "source": "KilledByAPixel/SpaceHuggers",
+   "commit": "c31a5aaa116842bed4b7385921eaef54dea9681d",
+   "license": "GPL-3.0",
+   "held_out": true,
+   "entry": "huggers/index.html",
+   "description": "Run, climb and shoot through enemy bases. Score is the number of enemies killed.",
+   "controls": "WASD moves, jumps and climbs. Left mouse button shoots at the pointer, middle button rolls, right button throws a grenade.",
+   "read": "() => totalKills || 0",
+   "patch": [],
+   "scoring": {
+    "metric": "kills",
+    "direction": "maximize",
+    "reference": 60
+   }
+  },
+  "pong": {
+   "title": "Pong",
+   "genre": "Sports",
+   "source": "jakesgordon/javascript-pong",
+   "commit": "ca3240536e4f79ab7144388e56ed19de715b6662",
+   "license": "MIT",
+   "held_out": false,
+   "entry": "pong/index.html",
+   "description": "Beat the computer at table tennis; first to 9 wins. Score is the most points you won in one game.",
+   "controls": "Press 1 to start a one-player game. Q moves your left paddle up and A moves it down.",
+   "read": "() => globalThis.__kg || 0",
+   "patch": [
+    [
+     "pong.js",
+     "this.scores[playerNo] += 1;",
+     "this.scores[playerNo] += 1; if (playerNo === 0) globalThis.__kg=Math.max(globalThis.__kg||0,this.scores[0]);"
+    ]
+   ],
+   "scoring": {
+    "metric": "points",
+    "direction": "maximize",
+    "reference": 9
+   },
+   "viewport": [
+    1000,
+    800
+   ]
+  },
+  "gauntlet": {
+   "title": "Gauntlet",
+   "genre": "Adventure",
+   "source": "jakesgordon/javascript-gauntlet",
+   "commit": "2f9020dc642ba3bf98fd20a5251bed5c9d84d924",
+   "license": "MIT",
+   "held_out": false,
+   "entry": "gauntlet/index.html",
+   "description": "Explore the dungeon, kill monsters, collect treasure and food, and find the exit. Score is points.",
+   "controls": "Press 1, 2, 3 or 4 to choose a hero. Arrow keys move, hold Space to fire, Enter uses a potion.",
+   "read": "() => globalThis.__kg || 0",
+   "patch": [
+    [
+     "js/gauntlet.js",
+     "this.score = this.score + (n||0);",
+     "this.score = this.score + (n||0); globalThis.__kg=Math.max(globalThis.__kg||0,this.score);"
+    ]
+   ],
+   "scoring": {
+    "metric": "score",
+    "direction": "maximize",
+    "reference": 5000
+   }
+  },
+  "delta": {
+   "title": "Delta",
+   "genre": "Shooter",
+   "source": "jakesgordon/javascript-delta",
+   "commit": "ef19b22f9afe7f6054dae3fbf7dc8a4510725c88",
+   "license": "MIT",
+   "held_out": true,
+   "entry": "delta/index.html",
+   "description": "Fly a side-scrolling fighter, shoot the alien waves and avoid their fire. Score is points from kills.",
+   "controls": "Press Space to start. Arrow keys move, hold Space to shoot.",
+   "read": "() => globalThis.__kg || 0",
+   "patch": [
+    [
+     "js/delta.js",
+     "this.score = s;",
+     "this.score = s; globalThis.__kg=Math.max(globalThis.__kg||0,s);"
+    ]
+   ],
+   "scoring": {
+    "metric": "score",
+    "direction": "maximize",
+    "reference": 5000
+   }
+  }
+ }
+}

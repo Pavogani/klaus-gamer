@@ -1,4 +1,4 @@
-"""Play the four sample games on the competition's own harness, on this machine.
+"""Play the sample games, or our own test games, on the competition's harness on this machine.
 
 The official runner needs Linux signals, so on Windows this drives the harness's
 `gga.game.Game` class directly: same browser, same 20 fps clock, same 200 ms decision
@@ -17,6 +17,11 @@ Each game writes <out>/<game>/: result.json, steps.jsonl, sheet.jpg (frames over
 Usage (competition data outside this repo, see kaggle/RECONCILE.md):
     $env:GGA_DATA = "S:\\src\\Pavogani\\kaggle-data\\generalist-gaming-agent\\data"
     python eval/real_games.py --minutes 2 --jobs 4
+
+Our own test set (eval/testbed, open-source games we had never tuned for):
+    python eval/testbed/testbed.py fetch --dest S:\\src\\Pavogani\\kaggle-data\\testbed
+    python eval/real_games.py --set testbed --games dev --minutes 2 --jobs 4
+`dev` games are for tuning, `held_out` for checking a finished change, `all` is both.
 """
 from __future__ import annotations
 
@@ -42,6 +47,7 @@ READ = {
     "blarglike": "() => Math.max(Number(global.gmlplayer_score) || 0, Number(global.gmlhigh_score) || 0)",
     "asteroid_capitalist": "() => globalThis.__kgBest || 0",
 }
+TESTBED_LIST = Path(__file__).resolve().parent / "testbed" / "games.json"
 ASTEROID_JS = "Action/asteroid-capitalist/web_build/dist/app.js"
 ASTEROID_ANCHOR = "x.score+=t,"
 
@@ -53,16 +59,29 @@ def load_agent(path: Path):
     return mod.Agent()
 
 
-def expose_asteroid_score(data: Path) -> None:
-    """Serve the game's script with its score counter mirrored to a global (memory only)."""
+def mirror_score(assets: Path, edits) -> None:
+    """Serve game files with their score counter mirrored to a global (in memory, never on disk).
+    edits: (file, text to find, replacement); the text must occur exactly once."""
     from gga import browser
-    text = (data / "assets" / ASTEROID_JS).read_text(encoding="utf-8")
-    if text.count(ASTEROID_ANCHOR) != 1:
-        raise SystemExit("asteroid_capitalist: the script changed; update ASTEROID_ANCHOR")
-    body = text.replace(ASTEROID_ANCHOR, ASTEROID_ANCHOR
-                        + "globalThis.__kgBest=Math.max(globalThis.__kgBest||0,x.score),").encode()
+    bodies = {}
+    for rel, find, new in edits:
+        text = (assets / rel).read_bytes().decode("utf-8")
+        if text.count(find) != 1:
+            raise SystemExit(f"{rel}: the score hook occurs {text.count(find)} times, expected once")
+        bodies[rel] = text.replace(find, new).encode()
     serve = browser._serve_assets
-    browser._serve_assets = lambda patched, token: serve({**patched, ASTEROID_JS: body}, token)
+    browser._serve_assets = lambda patched, token: serve({**patched, **bodies}, token)
+
+
+def use_testbed(folder: Path, game_id: str) -> str:
+    """Point the harness at our own games instead of Kaggle's; returns the score expression."""
+    from gga import browser, game, spec
+    games = spec.load_games(TESTBED_LIST)
+    spec.ASSETS = browser.ASSETS = folder / "assets"
+    game.load_games = lambda: games
+    row = json.loads(TESTBED_LIST.read_text(encoding="utf-8"))["games"][game_id]
+    mirror_score(folder / "assets", [(f"{game_id}/{rel}", find, new) for rel, find, new in row["patch"]])
+    return row["read"]
 
 
 def sheet(frames, path: Path) -> None:
@@ -81,14 +100,19 @@ def sheet(frames, path: Path) -> None:
     out.save(path, quality=85)
 
 
-def play(data: Path, game_id: str, agent_path: Path, minutes: float, out: Path) -> dict:
+def play(data: Path, game_id: str, agent_path: Path, minutes: float, out: Path,
+         testbed: Path | None = None) -> dict:
     sys.path[:0] = [str(data), str(ROOT)]
     os.environ.setdefault("GGA_HEADLESS", "1")
     from gga.game import Game
     from gga.protocol import EpisodeEnded
     from gga.scoring import floor_of, normalize
-    if game_id == "asteroid_capitalist":
-        expose_asteroid_score(data)
+    js = READ.get(game_id)
+    if testbed:
+        js = use_testbed(testbed, game_id)
+    elif game_id == "asteroid_capitalist":
+        mirror_score(data / "assets", [(ASTEROID_JS, ASTEROID_ANCHOR, ASTEROID_ANCHOR
+                     + "globalThis.__kgBest=Math.max(globalThis.__kgBest||0,x.score),")])
     out.mkdir(parents=True, exist_ok=True)
     agent = load_agent(agent_path)
     game = Game(game_id)
@@ -97,7 +121,6 @@ def play(data: Path, game_id: str, agent_path: Path, minutes: float, out: Path) 
 
     def poll():
         nonlocal best, read_errors
-        js = READ.get(game_id)
         if js is None:
             return
         try:
@@ -160,7 +183,9 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--data", default=os.environ.get("GGA_DATA"), help="the unpacked competition data")
     ap.add_argument("--agent", default=str(ROOT / "agent.py"))
-    ap.add_argument("--games", default="all")
+    ap.add_argument("--set", choices=("samples", "testbed"), default="samples")
+    ap.add_argument("--testbed", default=None, help="fetched test games (default: next to the competition data)")
+    ap.add_argument("--games", default="all", help="all, names, or with --set testbed: dev, held_out")
     ap.add_argument("--minutes", type=float, default=2.0)
     ap.add_argument("--jobs", type=int, default=2)
     ap.add_argument("--out", default=None)
@@ -171,9 +196,21 @@ def main(argv=None) -> int:
         return 2
     data = Path(a.data).resolve()
     out = Path(a.out or data.parent.parent / "runs" / time.strftime("%Y%m%d-%H%M%S")).resolve()
-    ids = list(GAMES) if a.games == "all" else a.games.split(",")
+    testbed, known = None, {g: {} for g in GAMES}
+    if a.set == "testbed":
+        testbed = Path(a.testbed or data.parent.parent / "testbed").resolve()
+        known = json.loads(TESTBED_LIST.read_text(encoding="utf-8"))["games"]
+    if a.games == "all":
+        ids = list(known)
+    elif testbed and a.games in ("dev", "held_out"):
+        ids = [g for g, row in known.items() if row["held_out"] == (a.games == "held_out")]
+    else:
+        ids = a.games.split(",")
+    if unknown := [g for g in ids if g not in known]:
+        print(f"unknown games: {unknown}; choose from {list(known)}")
+        return 2
     if a.worker:
-        play(data, ids[0], Path(a.agent).resolve(), a.minutes, out / ids[0])
+        play(data, ids[0], Path(a.agent).resolve(), a.minutes, out / ids[0], testbed)
         return 0
     waiting, running, failed = list(ids), {}, []
     while waiting or running:                  # one process per game: each owns a browser
@@ -183,7 +220,8 @@ def main(argv=None) -> int:
             logf = (out / g / "agent.log").open("w", encoding="utf-8")
             running[g] = subprocess.Popen(
                 [sys.executable, __file__, "--worker", "--data", str(data), "--agent", a.agent,
-                 "--games", g, "--minutes", str(a.minutes), "--out", str(out)],
+                 "--games", g, "--minutes", str(a.minutes), "--out", str(out), "--set", a.set,
+                 *(["--testbed", str(testbed)] if testbed else [])],
                 stdout=logf, stderr=subprocess.STDOUT)
         time.sleep(0.5)
         for g, p in list(running.items()):
@@ -191,6 +229,7 @@ def main(argv=None) -> int:
                 del running[g]
                 if p.returncode:
                     failed.append(g)
+    scores = []
     print(f"{'game':20s} {'score*':>7s} {'raw':>8s} {'turns':>6s} {'ms':>6s} {'refused':>7s} {'errors':>6s}")
     bad = False
     for g in ids:
@@ -204,9 +243,14 @@ def main(argv=None) -> int:
         if r["render_speed"] < 0.95:
             print(f"{g}: rendered at {r['render_speed']}x real time; use fewer --jobs")
         sc = "-" if r["score_estimate"] is None else f"{r['score_estimate']:.3f}"
+        if r["score_estimate"] is not None:
+            scores.append(r["score_estimate"])
         raw = "-" if r["raw_best"] is None else f"{r['raw_best']:.0f}"
         print(f"{g:20s} {sc:>7s} {raw:>8s} {r['decisions']:6d} {r['think_ms_median']:6.1f} "
               f"{r['refused']:7d} {r['agent_errors']:6d}")
+    if scores:
+        print(f"{'MEAN':20s} {statistics.mean(scores):7.3f}  over {len(scores)} scored games, "
+              f"{sum(s > 0 for s in scores)} above zero")
     print(f"* our own estimate at {a.minutes:g} min (the competition plays 10). Files: {out}")
     return 1 if bad else 0
 
