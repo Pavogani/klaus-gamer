@@ -61,7 +61,10 @@ print(f'model={MANAGER.state} at {time.time() - NOTEBOOK_START_TIME:.0f}s', flus
 listed = json.loads(real_games.TESTBED_LIST.read_text(encoding='utf-8'))['games']
 ids = ([g for g, row in listed.items() if row['held_out'] == (LAB_GAMES == 'held_out')]
        if LAB_GAMES in ('dev', 'held_out') else LAB_GAMES.split(','))
-testbed = next(p.parent.parent for p in Path(LAB_INPUT).rglob('LAB_TESTBED.txt'))
+import tarfile, tempfile
+testbed = Path(tempfile.mkdtemp(prefix='testbed'))
+with tarfile.open(next(Path(LAB_INPUT).rglob('klaus_testbed.bin'))) as packed:    # made by us from the fetched games
+    packed.extractall(testbed, filter='data')
 scores = {}
 for g in ids:
     if time.time() - NOTEBOOK_START_TIME > LAB_STOP_S:
