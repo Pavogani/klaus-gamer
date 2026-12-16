@@ -5,6 +5,7 @@
 
 The base is a copy of ozertuu's public "GGA Agent 0.429+" notebook (its own credits stay in it). Changes:
 - while the model server loads, restarts or is gone, Klaus Gamer plays instead of blind probes;
+- a controller the model sends without its CODE: label is used, not dropped;
 - the start step tries the start keys named in the controls first, and never a pause key;
 - in the scored rerun, a model server that cannot start no longer ends the notebook. In an ordinary
   save it still does, so the problem is seen before submitting.
@@ -58,7 +59,20 @@ EDITS = [
         self.klaus = KlausGamer()
         self._new_game()
 """),
-    # the start step tries the start keys the controls name first, and never a pause key
+    # a controller sent without its "CODE:" label was dropped: 32 of 124 in our first lab run
+    ("""        m = re.search(r'(?im)^[ \\t*#]*CODE[ \\t*]*:', out)
+        if not m:
+            return
+        rest = out[m.end():]
+""", """        m = re.search(r'(?im)^[ \\t*#]*CODE[ \\t*]*:', out)
+        if m:
+            rest = out[m.end():]
+        else:
+            m = re.search(r'```[ \\t]*(?:python|py)?[ \\t]*\\n(?=[\\s\\S]*?def control)', out, re.I)
+            if not m:
+                return
+            rest = out[m.start():]
+"""),    # the start step tries the start keys the controls name first, and never a pause key
     ("""        super()._new_game(info)
         if getattr(self, 'gemma', None) is not None:
 """, """        super()._new_game(info)
