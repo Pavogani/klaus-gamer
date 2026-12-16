@@ -5,6 +5,7 @@
 
 The base is a copy of ozertuu's public "GGA Agent 0.429+" notebook (its own credits stay in it). Changes:
 - while the model server loads, restarts or is gone, Klaus Gamer plays instead of blind probes;
+- the start step tries the start keys named in the controls first, and never a pause key;
 - in the scored rerun, a model server that cannot start no longer ends the notebook. In an ordinary
   save it still does, so the problem is seen before submitting.
 Every edit must match exactly once, so a changed base notebook fails here and not on Kaggle.
@@ -57,7 +58,35 @@ EDITS = [
         self.klaus = KlausGamer()
         self._new_game()
 """),
+    # the start step tries the start keys the controls name first, and never a pause key
+    ("""        super()._new_game(info)
+        if getattr(self, 'gemma', None) is not None:
+""", """        super()._new_game(info)
+        if info is not None:
+            self.candidates = named_first(info["controls"], self.candidates)
+        if getattr(self, 'gemma', None) is not None:
+"""),
 ]
+
+NAMED_FIRST = '''
+def named_first(controls, candidates):
+    """The public start step's inputs, with the named start keys in front and the pause keys left out."""
+    from klaus_gamer.controls import parse_controls
+    from o1_actions import parse_option
+    try:
+        told = parse_controls(controls)
+        avoid = {f"tap {k}".lower() for k in told.avoid}
+        named = [o for o in (parse_option(f"tap {k}") for k in told.start) if o is not None]
+        out, seen = [], set()
+        for o in [*named, *candidates]:
+            if o.label not in seen and o.label.lower() not in avoid:
+                seen.add(o.label)
+                out.append(o)
+        return out or candidates
+    except Exception as e:
+        print('named_first failed:', repr(e)[:200])
+        return candidates
+'''
 
 
 def cell(source):
@@ -70,7 +99,7 @@ def package_cells(folder="/kaggle/working/klaus"):
                   f"import os, sys\nos.makedirs('{folder}/klaus_gamer', exist_ok=True)\nsys.path.insert(0, '{folder}')\n")]
     for f in sorted((ROOT / "klaus_gamer").glob("*.py")):
         cells.append(cell(f"%%writefile {folder}/klaus_gamer/{f.name}\n" + f.read_text(encoding="utf-8")))
-    cells.append(cell("from klaus_gamer.agent import Agent as KlausGamer\n"))
+    cells.append(cell("from klaus_gamer.agent import Agent as KlausGamer\n" + NAMED_FIRST))
     return cells
 
 
