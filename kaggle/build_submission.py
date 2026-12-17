@@ -8,6 +8,7 @@ The base is a copy of ozertuu's public "GGA Agent 0.429+" notebook (its own cred
 - a controller the model sends without its CODE: label is used, not dropped;
 - the start step tries the start keys named in the controls first, and never a pause key;
 - number keys can be pressed: "tap 1" no longer parses to nothing;
+- the controller instructions say that many games need fresh presses, not held keys;
 - in live games the coach's ACT plays once when its reply arrives (before, only turn games played it);
 - in the scored rerun, a model server that cannot start no longer ends the notebook. In an ordinary
   save it still does, so the problem is seen before submitting.
@@ -90,6 +91,12 @@ EDITS = [
         if verb in ('tap', 'press', 'key', 'hold', 'keys') and args and re.fullmatch(r'\\d(\\+\\S+)?', args[0]):
             args = ['Digit' + args[0]] + args[1:]
 """),
+    # held keys never moved the tetris pieces (found at 158 s) nor restarted invaders: tell the coach up front
+    ("""'hold ArrowRight' when right, '' when close.\\nCODE: keep keeps""",
+     """'hold ArrowRight' when right, '' when close.\\nA held key repeats only in some games. Falling blocks, """
+     """grid moves, menus, start and restart keys often need a fresh press: there return 'tap ArrowLeft' (one """
+     """step per call; number keys are tap 1, tap 2, ...), and when a held key moves nothing, switch to taps."""
+     """\\nCODE: keep keeps"""),
     # live games: the coach's ACT was only a note, never played (pong never pressed its start key "1")
     ("""        self.ctl_samples = deque(maxlen=3)  # recent views for compile-time controller dry-run
 """, """        self.ctl_samples = deque(maxlen=3)  # recent views for compile-time controller dry-run
@@ -106,12 +113,14 @@ EDITS = [
 """),
     ("""    def _convo_trim(self, info, el):
 """, """    def _coach_act(self, fields, before):
-        \"\"\"Live games: the coach's ACT plays once when its reply arrives, unless a controller it already
-        had keeps playing (a new controller plays after it: the ACT is often its start key).\"\"\"
+        \"\"\"Live games: the coach's ACT plays once when its reply arrives. While a controller it already
+        had keeps playing, only an ACT with a press or click plays (start, restart, menu), not held
+        steering from a screenshot seconds old. A new controller plays after it: the ACT is often its start key.\"\"\"
         ops = parse_program('ACT: ' + fields['ACT']) if fields.get('ACT') else []
         moves = any(o.get('op') != 'wait' for o in ops)
+        press = any(o.get('op') in ('tap', 'click', 'clicks', 'type') for o in ops)
         old_ctl = self.ctl is not None and self.ctl.on and self.ctl is before
-        self.coach_ops = ops if moves and not self.turn_hold and not old_ctl else None
+        self.coach_ops = ops if moves and not self.turn_hold and (press or not old_ctl) else None
 
     def _convo_trim(self, info, el):
 """),
