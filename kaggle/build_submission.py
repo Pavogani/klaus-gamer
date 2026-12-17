@@ -9,6 +9,7 @@ The base is a copy of ozertuu's public "GGA Agent 0.429+" notebook (its own cred
 - the start step tries the start keys named in the controls first, and never a pause key;
 - number keys can be pressed: "tap 1" no longer parses to nothing;
 - the controller instructions say that many games need fresh presses, not held keys;
+- a new controller runs a few calls before the coach is asked again, so the coach sees what it did;
 - in live games the coach's ACT plays once when its reply arrives (before, only turn games played it);
 - in the scored rerun, a model server that cannot start no longer ends the notebook. In an ordinary
   save it still does, so the problem is seen before submitting.
@@ -97,6 +98,14 @@ EDITS = [
      """grid moves, menus, start and restart keys often need a fresh press: there return 'tap ArrowLeft' (one """
      """step per call; number keys are tap 1, tap 2, ...), and when a held key moves nothing, switch to taps."""
      """\\nCODE: keep keeps"""),
+    # the next request left the moment a reply with new code was read, so the coach always saw its new
+    # controller at "0 calls" and rewrote it (radius, pong): let it run a little first
+    ("""        if need_plan and self.pending_plan is None and BACKGROUND_COACH.available():
+""", """        if (need_plan and self.ctl is not None and self.ctl.on and self.ctl.n < 8
+                and el - self.ctl.t0 < 4.0 and self.frozen < 3):
+            need_plan = False
+        if need_plan and self.pending_plan is None and BACKGROUND_COACH.available():
+"""),
     # live games: the coach's ACT was only a note, never played (pong never pressed its start key "1")
     ("""        self.ctl_samples = deque(maxlen=3)  # recent views for compile-time controller dry-run
 """, """        self.ctl_samples = deque(maxlen=3)  # recent views for compile-time controller dry-run
