@@ -9,6 +9,7 @@ The base is a copy of ozertuu's public "GGA Agent 0.429+" notebook (its own cred
 - the start step tries the start keys named in the controls first, and never a pause key;
 - number keys can be pressed: "tap 1" no longer parses to nothing;
 - the controller instructions say that many games need fresh presses, not held keys;
+- the controller instructions name Point(x, y), which the coach replaced with a forbidden type(...);
 - a new controller runs a few calls before the coach is asked again, so the coach sees what it did;
 - in live games the coach's ACT plays once when its reply arrives (before, only turn games played it);
 - in the scored rerun, a model server that cannot start no longer ends the notebook. In an ordinary
@@ -105,6 +106,13 @@ EDITS = [
                 and el - self.ctl.t0 < 4.0 and self.frozen < 3):
             need_plan = False
         if need_plan and self.pending_plan is None and BACKGROUND_COACH.available():
+"""),
+    # radius and underrun lost controllers that built a stand-in point with type(...): name Point, which exists
+    ("""s.mem -> dict kept between calls;""",
+     """s.mem -> dict kept between calls;  Point(x, y) -> a blob at that spot (a remembered position);"""),
+    ("""            return None, f'{node.id} is not allowed'
+""", """            return None, f'{node.id} is not allowed' + (' (for a stand-in point use Point(x, y))'
+                                                        if node.id in ('type', 'object') else '')
 """),
     # live games: the coach's ACT was only a note, never played (pong never pressed its start key "1")
     ("""        self.ctl_samples = deque(maxlen=3)  # recent views for compile-time controller dry-run
