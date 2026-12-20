@@ -15,6 +15,7 @@ The base is a copy of ozertuu's public "GGA Agent 0.429+" notebook (its own cred
 - the controller's blob finder lists moving blobs before static ones (a centre-line dash was taken for
   pong's ball), and the paddle advice stops with a wait instead of '', which kept the key held;
 - with no player found yet, the controller advice alternates movement keys (s.me() needs them to change);
+- in turn games the coach is told to chain every move it is sure of, not one move per 10-second reply;
 - in the scored rerun, a model server that cannot start no longer ends the notebook. In an ordinary
   save it still does, so the problem is seen before submitting.
 Every edit must match exactly once, so a changed base notebook fails here and not on Kaggle.
@@ -176,6 +177,11 @@ EDITS = [
      """rather than hold one direction: that pins it in a corner, and s.me() finds the player only after the """
      """movement keys have changed a few times."""),
     ("""s.t -> seconds running;""", """s.t -> seconds running;  s.n -> calls so far;"""),
+    # kaboom and blackhole: one click per reply, a reply every 10-25 s, so 11-18 moves in 4 minutes
+    ("""chain several moves with ; only when you are sure of them, and check""",
+     """chain with ; every move you are already sure of while the board stays in place (safe cells, a """
+     """known sequence of moves; put wait 300 between moves that animate): each reply takes about 10 """
+     """seconds, so one move per reply wastes most of the game. Check"""),
     ("""-> blobs of that colour, largest first;""",
      """-> blobs of that colour, moving ones first, then largest first (static ones last);"""),
 ]
