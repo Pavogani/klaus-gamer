@@ -14,6 +14,7 @@ The base is a copy of ozertuu's public "GGA Agent 0.429+" notebook (its own cred
 - in live games the coach's ACT plays once when its reply arrives (before, only turn games played it);
 - the controller's blob finder lists moving blobs before static ones (a centre-line dash was taken for
   pong's ball), and the paddle advice stops with a wait instead of '', which kept the key held;
+- with no player found yet, the controller advice alternates movement keys (s.me() needs them to change);
 - in the scored rerun, a model server that cannot start no longer ends the notebook. In an ordinary
   save it still does, so the problem is seen before submitting.
 Every edit must match exactly once, so a changed base notebook fails here and not on Kaggle.
@@ -168,6 +169,13 @@ EDITS = [
         fixed = _np.zeros(n + 1, bool)
     order = [int(i) for i in _np.lexsort((-cnt[1:], fixed[1:])) + 1 if cnt[i] >= min_n][:limit]
 """),
+    # binding: while s.me() was None the controller held a+s, which pinned the player in a corner, and
+    # s.me() needs the movement keys to change 3 times before it can find anyone: so it never did
+    ("""if you cannot find it, fire or keep still rather than hold one direction (that pins it in a corner).""",
+     """if you cannot find it, alternate opposite movement keys each call ('hold a' if s.n % 2 else 'hold d') """
+     """rather than hold one direction: that pins it in a corner, and s.me() finds the player only after the """
+     """movement keys have changed a few times."""),
+    ("""s.t -> seconds running;""", """s.t -> seconds running;  s.n -> calls so far;"""),
     ("""-> blobs of that colour, largest first;""",
      """-> blobs of that colour, moving ones first, then largest first (static ones last);"""),
 ]
