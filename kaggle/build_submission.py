@@ -12,6 +12,8 @@ The base is a copy of ozertuu's public "GGA Agent 0.429+" notebook (its own cred
 - the controller instructions name Point(x, y), which the coach replaced with a forbidden type(...);
 - a new controller runs a few calls before the coach is asked again, so the coach sees what it did;
 - in live games the coach's ACT plays once when its reply arrives (before, only turn games played it);
+- the controller's blob finder lists moving blobs before static ones (a centre-line dash was taken for
+  pong's ball), and the paddle advice stops with a wait instead of '', which kept the key held;
 - in the scored rerun, a model server that cannot start no longer ends the notebook. In an ordinary
   save it still does, so the problem is seen before submitting.
 Every edit must match exactly once, so a changed base notebook fails here and not on Kaggle.
@@ -94,8 +96,10 @@ EDITS = [
             args = ['Digit' + args[0]] + args[1:]
 """),
     # held keys never moved the tetris pieces (found at 158 s) nor restarted invaders: tell the coach up front
+    # and '' keeps the held key down, so "'' when close" overshot: stop with a wait instead
     ("""'hold ArrowRight' when right, '' when close.\\nCODE: keep keeps""",
-     """'hold ArrowRight' when right, '' when close.\\nA held key repeats only in some games. Falling blocks, """
+     """'hold ArrowRight' when right, 'wait 50' when close ('' would keep the key held).\\nA held key repeats """
+     """only in some games. Falling blocks, """
      """grid moves, menus, start and restart keys often need a fresh press: there return 'tap ArrowLeft' (one """
      """step per call; number keys are tap 1, tap 2, ...), and when a held key moves nothing, switch to taps."""
      """\\nCODE: keep keeps"""),
@@ -155,6 +159,17 @@ EDITS = [
 
         # The coach's controller plays every grid point between model replies (variant C).
 """),
+    # pong: the controller took the first small white blob for the ball, and largest-first that was a
+    # dash of the centre line, so the paddle chased a fixed spot. Moving blobs now come before static ones.
+    ("""    order = [int(i) for i in _np.argsort(-cnt[1:], kind='stable') + 1 if cnt[i] >= min_n][:limit]
+""", """    if static is not None and static.shape == (h, w):
+        fixed = _np.bincount(plab, weights=static.ravel().astype(_np.float64), minlength=n + 1) >= 0.9 * cnt
+    else:
+        fixed = _np.zeros(n + 1, bool)
+    order = [int(i) for i in _np.lexsort((-cnt[1:], fixed[1:])) + 1 if cnt[i] >= min_n][:limit]
+"""),
+    ("""-> blobs of that colour, largest first;""",
+     """-> blobs of that colour, moving ones first, then largest first (static ones last);"""),
 ]
 
 NAMED_FIRST = '''
