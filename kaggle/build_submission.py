@@ -15,6 +15,7 @@ The base is a copy of ozertuu's public "GGA Agent 0.429+" notebook (its own cred
 - the controller's blob finder lists moving blobs before static ones (a centre-line dash was taken for
   pong's ball), and the paddle advice stops with a wait instead of '', which kept the key held;
 - with no player found yet, the controller advice alternates movement keys (s.me() needs them to change);
+- controllers get s.cross (where a ball will cross a line, bounces included) and s.go (a timed press);
 - in turn games the coach is told to chain every move it is sure of, not one move per 10-second reply;
 - in the scored rerun, a model server that cannot start no longer ends the notebook. In an ordinary
   save it still does, so the problem is seen before submitting.
@@ -100,7 +101,9 @@ EDITS = [
     # held keys never moved the tetris pieces (found at 158 s) nor restarted invaders: tell the coach up front
     # and '' keeps the held key down, so "'' when close" overshot: stop with a wait instead
     ("""'hold ArrowRight' when right, '' when close.\\nCODE: keep keeps""",
-     """'hold ArrowRight' when right, 'wait 50' when close ('' would keep the key held).\\nA held key repeats """
+     """'hold ArrowRight' when right, 'wait 50' when close ('' would keep the key held). """
+     """For a ball, aim at s.cross(...) and move with s.go(...), do not chase its present place. A paddle that """
+     """touches a wall or panel joins its blob: find it with s.moving() and remember its place in s.mem.\\nA held key repeats """
      """only in some games. Falling blocks, """
      """grid moves, menus, start and restart keys often need a fresh press: there return 'tap ArrowLeft' (one """
      """step per call; number keys are tap 1, tap 2, ...), and when a held key moves nothing, switch to taps."""
@@ -184,6 +187,51 @@ EDITS = [
      """seconds, so one move per reply wastes most of the game. Check"""),
     ("""-> blobs of that colour, largest first;""",
      """-> blobs of that colour, moving ones first, then largest first (static ones last);"""),
+    # pong: chasing the ball's current place always came late (0 points in every lab). Aiming at where it will
+    # cross the paddle's line, with timed presses, scored 2 2 2 against 1 0 1 for chasing (3 local runs each)
+    ("""    def lead(self, blob, seconds=0.2):
+        return lead(self, blob, seconds)
+""", """    def lead(self, blob, seconds=0.2):
+        return lead(self, blob, seconds)
+
+    def cross(self, blob, x=None, y=None, lo=0, hi=999):
+        \"\"\"Where blob will cross the vertical line x (its y there) or the horizontal line y (its x there),
+        bouncing between lo and hi; None while it moves away or its speed is not known yet.\"\"\"
+        px, py = self._xy(blob)
+        key = ('_cross', x, y)
+        last = self.mem.get(key)
+        self.mem[key] = (self.t, px, py)
+        if last is None or not 0.05 < self.t - last[0] < 0.7 or _math.hypot(px - last[1], py - last[2]) > 400:
+            return None
+        dt = self.t - last[0]
+        vx, vy = (px - last[1]) / dt, (py - last[2]) / dt
+        if x is None:
+            px, py, vx, vy, x = py, px, vy, vx, y
+        if x is None or abs(vx) < 20 or (x - px) * vx <= 0:
+            return None
+        span = max(1.0, hi - lo)
+        p = (py + vy * (x - px) / vx - lo) % (2 * span)
+        return int(lo + (p if p <= span else 2 * span - p))
+
+    def go(self, pos, target, neg, plus, speed=500, near=12):
+        \"\"\"A timed press that brings pos to target: neg lowers it, plus raises it, at speed units a second.\"\"\"
+        last = self.mem.get('_go')
+        if last is not None and self.t - last[0] < 0.35:
+            pos = pos + last[1]                       # the last press still runs: it is not on screen yet
+        d = target - pos
+        if abs(d) <= near:
+            self.mem['_go'] = (self.t, 0.0)
+            return 'wait 50'
+        ms = int(min(200, max(30, 1000 * abs(d) / max(1.0, speed))))
+        self.mem['_go'] = (self.t, (1 if d > 0 else -1) * speed * ms / 1000.0)
+        return f'hold {plus if d > 0 else neg} {ms}'
+"""),
+    ("""s.lead(blob, 0.2) -> predicted (x, y) ahead of moving blob\\n""",
+     """s.lead(blob, 0.2) -> predicted (x, y) ahead of moving blob\\n  s.cross(ball, x=320, lo=60, hi=790) -> """
+     """the y where the ball will cross the line x=320, bouncing off walls at y=60 and y=790 (with y=900 """
+     """instead of x: the x where it crosses y=900); None while it moves away\\n  s.go(p.y, target_y, 'q', 'a', """
+     """speed=460) -> the timed command that moves you there (first key: smaller x or y; speed = your units """
+     """per second)\\n"""),
 ]
 
 NAMED_FIRST = '''
