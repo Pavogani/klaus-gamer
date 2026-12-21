@@ -241,3 +241,190 @@
             at = k + 0.11                                      # a tap takes 0.11 s of the program
         return '; '.join(out) or 'wait 100'
 
+    @staticmethod
+    def _cells(I, box, cols, rows, part):
+        """Mean colour of the inner part of every cell, and the colour spread inside them; I = integral images."""
+        x0, y0, x1, y1 = box
+        cx, cy = (x1 - x0) / cols, (y1 - y0) / rows
+        H, W = I.shape[0] - 1, I.shape[1] - 1
+        e = (1 - part) / 2
+        a = _np.clip(_np.rint(x0 + (_np.arange(cols) + e) * cx), 0, W - 1).astype(int)
+        b = _np.clip(_np.maximum(a + 1, _np.rint(x0 + (_np.arange(cols) + 1 - e) * cx).astype(int)), 1, W)
+        c = _np.clip(_np.rint(y0 + (_np.arange(rows) + e) * cy), 0, H - 1).astype(int)
+        d = _np.clip(_np.maximum(c + 1, _np.rint(y0 + (_np.arange(rows) + 1 - e) * cy).astype(int)), 1, H)
+        S = I[d][:, b] - I[c][:, b] - I[d][:, a] + I[c][:, a]
+        S = S / ((d - c)[:, None] * (b - a)[None, :])[..., None]
+        return S[..., :3], float(_np.clip(S[..., 3:] - S[..., :3] ** 2, 0, None).mean())
+
+    @staticmethod
+    def _well(f, B, cols, rows):
+        """(score, box) of the well near the rough box B: long straight edges around a grid of square cells."""
+        H, W, _ = f.shape
+        side = []
+        for k in range(4):
+            ax = k % 2                                         # 0: a left or right side, 1: top or bottom
+            n, u = (W, (B[2] - B[0]) / cols) if ax == 0 else (H, (B[3] - B[1]) / rows)
+            lo, hi = (B[1], B[3]) if ax == 0 else (B[0], B[2])
+            pad = 0.15 * (hi - lo)
+            strip = f[int(max(0, lo + pad)):int(hi - pad)] if ax == 0 else f[:, int(max(0, lo + pad)):int(hi - pad)].swapaxes(0, 1)
+            g = _np.median(_np.abs(_np.diff(strip, axis=1)).sum(2), 0) if strip.shape[0] > 2 else _np.zeros(n - 1)
+            a, b = int(max(1, B[k] - 2.2 * u)), int(min(n - 1, B[k] + 2.2 * u + 1))
+            top = float(g.max()) + 1e-6
+            at = sorted(range(a, max(a + 1, b)), key=lambda i: -g[i - 1])[:9]
+            side.append([(min(1.0, 1.5 * float(g[i - 1]) / top) - 0.12 * abs(i - B[k]) / u, i) for i in at] + [(0.0, B[k])])
+        best = (-1e9, tuple(B))
+        for sx0, x0 in side[0]:
+            for sx1, x1 in side[2]:
+                for sy0, y0 in side[1]:
+                    for sy1, y1 in side[3]:
+                        if x1 - x0 > cols and y1 - y0 > rows:
+                            v = sx0 + sx1 + sy0 + sy1 - 12 * abs(_math.log((x1 - x0) / cols / ((y1 - y0) / rows)))
+                            if v > best[0]:
+                                best = (v, (float(x0), float(y0), float(x1), float(y1)))
+        return best
+
+    @staticmethod
+    def _landings(board, shape):
+        """[(value, left column)] of dropping shape (list of (row, col) from its corner) on the board; best first."""
+        rows, cols = board.shape
+        w = 1 + max(c for _, c in shape)
+        tops = _np.where(board.any(0), board.argmax(0), rows)
+        out = []
+        for x in range(cols - w + 1):
+            y = min(int(tops[x + c]) - r for r, c in shape) - 1        # the row of its corner when it lands
+            if y < 0:
+                continue
+            b = board.copy()
+            for r, c in shape:
+                b[y + r, x + c] = True
+            full = b.all(1)
+            b = _np.vstack([_np.zeros((int(full.sum()), cols), bool), b[~full]])
+            h = rows - _np.where(b.any(0), b.argmax(0), rows)
+            holes = int(h.sum() - b.sum())
+            out.append((0.76 * full.sum() - 0.51 * h.sum() - 0.36 * 2 * holes - 0.18 * _np.abs(_np.diff(h)).sum(), x))
+        return sorted(out, reverse=True)
+
+    def stack(self, box, cols=10, rows=20, keys=('ArrowLeft', 'ArrowRight', 'ArrowUp', 'Space')):
+        """Falling-block game (Tetris): the whole controller. box = (x0, y0, x1, y1) of the well's inside,
+        keys = left, right, rotate, drop. Finds the piece, picks the best landing, checks the move, drops."""
+        m, t = self.mem, self.t
+        left, right, turn, drop = keys
+        q = m.setdefault('_st', {'until': -1.0, 'seen': t, 'box': None, 'cal': 0, 'try': 0, 'rot': {}})
+        if t < q['until'] - 0.05:
+            return ''                                          # the last program is still being played
+        H, W, _ = self._cur.shape
+        f = self._cur.astype(_np.float64)
+        I = _np.zeros((H + 1, W + 1, 6))
+        I[1:, 1:] = _np.concatenate([f, f * f], 2).cumsum(0).cumsum(1)
+        B = q['box']
+        if B is None or q['cal'] < 12:                         # the coach's box is only roughly right
+            e = self._well(f, [v * k / 1000.0 for v, k in zip(box, (W, H, W, H))], cols, rows)
+            if B is None or e[0] > q['edge'] + 0.05:
+                q['edge'], q['well'] = e
+            B = q['well']
+            for lo, hi, unit in () if q['edge'] > 3.0 else ((0, 2, (B[2] - B[0]) / cols), (1, 3, (B[3] - B[1]) / rows)):
+                tries = []
+                for i in range(-2, 3):
+                    for j in range(-2, 3):
+                        k = list(B)
+                        k[lo] += i * unit * 0.1
+                        k[hi] += j * unit * 0.1
+                        tries.append((self._cells(I, k, cols, rows, 0.8)[1] * (1 + 0.03 * (abs(i) + abs(j))), k))
+                B = tuple(min(tries)[1])
+            q['box'] = B
+        rgb, _ = self._cells(I, B, cols, rows, 0.4)
+        bg = q.get('bg')
+        if bg is None:                                         # the empty well: the colour most cells are close to
+            flat = rgb.reshape(-1, 3)
+            near = _np.abs(flat[:, None] - flat[None]).max(-1) < 40
+            bg = _np.median(flat[near[near.sum(1).argmax()]], 0)
+        full = _np.abs(rgb - bg).max(-1) > 60
+        if (~full).sum() > 0.3 * cols * rows:
+            q['bg'] = _np.median(rgb[~full], 0)
+        if full.sum() >= 4 and q['cal'] < 12:
+            q['cal'] += 1
+        lab, comps = -_np.ones((rows, cols), int), []          # pieces: neighbours of the same colour
+        for r, c in zip(*(k.tolist() for k in _np.nonzero(full))):
+            if lab[r, c] >= 0:
+                continue
+            lab[r, c], todo, cells = len(comps), [(r, c)], []
+            while todo:
+                y, x = todo.pop()
+                cells.append((y, x))
+                for yy, xx in ((y + 1, x), (y - 1, x), (y, x + 1), (y, x - 1)):
+                    if 0 <= yy < rows and 0 <= xx < cols and full[yy, xx] and lab[yy, xx] < 0 and \
+                            _np.abs(rgb[yy, xx] - rgb[y, x]).max() < 40:
+                        lab[yy, xx] = len(comps)
+                        todo.append((yy, xx))
+            comps.append(sorted(cells))
+        free = [k for k in comps if 3 <= len(k) <= 5 and all(
+            y + 1 < rows and (not full[y + 1, x] or (y + 1, x) in k) for y, x in k)]
+        if not free:
+            if t - q['seen'] > 2.5:                            # no piece for long: a start or game-over screen
+                q.update(seen=t, until=t + 0.4)
+                return f'tap {drop}'
+            return ''
+        q['seen'] = t
+        piece = min(free)
+        y0, x0 = min(y for y, _ in piece), min(x for _, x in piece)
+        shape = tuple((y - y0, x - x0) for y, x in piece)
+        board = full.copy()
+        for y, x in piece:
+            board[y, x] = False
+        board[:y0 + 1] &= lab[:y0 + 1] < 0                     # the next piece or text above is not the stack
+        forms, s = [shape], shape
+        for _ in range(3):                                     # quarter turns clockwise
+            hh = 1 + max(y for y, _ in s)
+            s = tuple(sorted((x, hh - 1 - y) for y, x in s))
+            if s in forms:
+                break
+            forms.append(s)
+        spin = q.get('spin', 1)                                # -1: this game turns the other way
+        best = None
+        for i, s in enumerate(forms):
+            n = i if spin > 0 else (len(forms) - i) % len(forms)
+            for v, x in self._landings(board, s)[:1]:
+                if best is None or v - 0.02 * n > best[0]:
+                    best = (v - 0.02 * n, n, x, s)
+        ask = q.pop('ask', None)
+        if ask and ask[0] != shape and len(set(map(len, (ask[0], shape)))) == 1 and ask[2] == 1 and shape == ask[3]:
+            q['spin'] = spin = -spin
+            best = None
+        if best is None:
+            q['until'] = t + 0.2
+            return '' if ask else f'tap {drop}'
+        _, n, x, s = best
+        if y0 < q.get('y', 99):                                # a new piece came in
+            q['try'] = 0
+        q['y'] = y0
+        go = q['rot'].get((shape, n), 0) if n else 0           # how far this turn moves the corner, learned
+        was = q.pop('was', None)
+        if was and was[2] == shape:
+            q['rot'][was[0]] = x0 - was[1]
+        move = x - x0 - go
+        if q['try'] >= 4:
+            n = move = 0
+        if n or move:
+            q['try'] += 1
+            if n == 1 and len(forms) == 4:
+                q['ask'] = (shape, 0, 1, forms[-1] if spin > 0 else forms[1])
+            if n:
+                q['was'] = ((shape, n), x0 + move, s)
+            out = [f'tap {turn} {n}'] if n else []
+            if move:
+                out.append(f'tap {right if move > 0 else left} {abs(move)}')
+            q['until'] = t + 0.2 + 0.12 * (n + abs(move))
+            return '; '.join(out)
+        far = min([rows - y for y, _ in piece] + [int(r) - y for y, x_ in piece for r in _np.nonzero(board[y:, x_])[0][:1] + y]) - 1
+        soft = keys[4] if len(keys) > 4 else 's' if left == 'a' else 'ArrowDown'
+        way = q.setdefault('way', 1 if drop == soft else 0)    # 0: drop key, 1: hold down, 2: tap down row by row
+        if q.get('fell') and q['fell'][1:3] == (x0, shape) and y0 > q['fell'][0] - 1 and q['fell'][3] >= 6:
+            if y0 - q['fell'][0] < 5 and way < 2:              # still up here: this way does not drop in this game
+                way = q['way'] = way + 1
+        q['fell'] = (y0, x0, shape, far)
+        if way == 2:
+            n = max(1, min(far, 14))
+            q['until'] = t + 0.12 * n
+            return f'tap {soft} {n}'
+        q['until'] = t + (0.4 if way == 0 else 0.8)
+        return f'tap {drop}' if way == 0 else f'hold {soft} 600'

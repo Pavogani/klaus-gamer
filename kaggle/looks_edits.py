@@ -5,7 +5,7 @@ The base notebook is goodpjw2008's public "looks + lab" notebook on Kaggle; the 
 1. Speed. A decision has 0.2 s. Late ones start one step late and ruin reactive play, and the coach's and the lab's
    screenshots were prepared inside the step (0.15 s and more). They are prepared in the request's own thread now,
    and detection and tracking do the same work with fewer array passes (tests/test_looks_speed.py: same results).
-2. The coach and the lab learn about the skills in skills.py (s.steer, s.fly).
+2. The coach and the lab learn about the skills in skills.py (s.steer, s.fly, s.stack).
 3. An empty place scores nothing. In our labs the hero often stood in a cleared room or a corner and fired at
    nothing for a minute and more, next to an open door.
 """
@@ -130,6 +130,10 @@ EDITS = [
      "collecting; keys: 'wasd', 'arrows', 'leftright', 'updown', 'ad' or 'ws'\\n"
      "  s.fly(p, walls, key='Space') -> the whole line for a one-button flyer (flappy bird, helicopter); it learns gravity and the flap and plans "
      "through the gaps. p = the flyer, walls = list of the wall colours [(r, g, b)]. Just: return s.fly(p, [(46, 139, 46)])\\n"
+     "  s.stack((x0, y0, x1, y1), cols=10, rows=20, keys=('ArrowLeft', 'ArrowRight', 'ArrowUp', 'Space')) -> the whole line for a "
+     "falling-block game (Tetris): it finds the pieces, plans the landings, turns, moves and drops. Box = the inside of the well (not the "
+     "preview), keys = left, right, turn, drop. Never write your own; just: return s.stack((400, 50, 700, 950)). If pieces land in the wrong "
+     "columns, correct the box, cols or rows\\n"
      "  s.dist(a, b) -> distance of blobs or (x, y) points;", 2),
     ("    away = 'a' if f.x > p.x else 'd'\\n    return f'hold {away}+Mouse {f.x} {f.y}'\\n",
      "    k = s.steer(p, (500, 500), foes, keys='wasd')\\n    return f'hold {k}+Mouse {f.x} {f.y}' if k else f'hold Mouse {f.x} {f.y}'\\n", 2),
