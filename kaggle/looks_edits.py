@@ -6,7 +6,9 @@ The base notebook is goodpjw2008's public "looks + lab" notebook on Kaggle; the 
    screenshots were prepared inside the step (0.15 s and more). They are prepared in the request's own thread now,
    and detection and tracking do the same work with fewer array passes (tests/test_looks_speed.py: same results).
 2. The coach and the lab learn about the skills in skills.py (s.steer, s.fly, s.stack).
-3. An empty place scores nothing. In our labs the hero often stood in a cleared room or a corner and fired at
+3. A fire key held for long is pressed anew, and controllers are no longer thrown out for a while loop, a variable
+   called open or an object without a box.
+4. An empty place scores nothing. In our labs the hero often stood in a cleared room or a corner and fired at
    nothing for a minute and more, next to an open door.
 """
 
@@ -137,11 +139,97 @@ EDITS = [
      "  s.dist(a, b) -> distance of blobs or (x, y) points;", 2),
     ("    away = 'a' if f.x > p.x else 'd'\\n    return f'hold {away}+Mouse {f.x} {f.y}'\\n",
      "    k = s.steer(p, (500, 500), foes, keys='wasd')\\n    return f'hold {k}+Mouse {f.x} {f.y}' if k else f'hold Mouse {f.x} {f.y}'\\n", 2),
+    # --- fire keys held for long are pressed anew: many games forget a held key at a new round, then nothing fires
+    ('''                    c.last, c.last_t = text, el
+                    return self._send(ops, W, H, el, skey), 0.0
+''', '''                    c.last, c.last_t = text, el
+                    return self._send(self._repress(ops, el), W, H, el, skey), 0.0
+''', 1),
+    ('''    def _ctl_stop(self, why, el, drop=False):
+''', '''    def _repress(self, ops, el):
+        held = self.__dict__.setdefault('fire_held', {})
+        if any(o['op'] != 'hold' for o in ops):
+            held.clear()                               # a tap or a pause lets go anyway
+            return ops
+        on = set.intersection(*[set(o['keys']) | ({'Mouse'} if 'left' in o['buttons'] else set()) for o in ops])
+        on -= {'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'w', 'a', 's', 'd', 'W', 'A', 'S', 'D', 'Shift', 'Control'}
+        for k in [k for k in held if k not in on]:
+            del held[k]
+        for k in on:
+            held.setdefault(k, el)
+        if not on or el - min(held.values()) < 2.5:
+            return ops
+        held.update(dict.fromkeys(on, el))
+        keys = [k for k in ops[0]['keys'] if k not in on]
+        buttons = [b for b in ops[0]['buttons'] if b != 'left' or 'Mouse' not in on]
+        return [dict(ops[0], keys=keys, buttons=buttons, ms=50) if keys or buttons else {'op': 'wait', 'ms': 50}] + ops
+
+    def _ctl_stop(self, why, el, drop=False):
+''', 1),
+    # --- fewer controllers thrown out for harmless things: each one costs 10 to 60 seconds of play
+    ('''_BAD_NODES = (_ast.Import, _ast.ImportFrom, _ast.While, _ast.AsyncFunctionDef,''',
+     '''_SAFE_BUILTINS['type'] = lambda x: x.__class__
+_BAD_NAMES.discard('type')
+
+
+class _BoundWhile(_ast.NodeTransformer):
+    # 'while c: ...' runs as 'for _ in range(400): if not c: break; ...', so it always ends
+    def visit_While(self, node):
+        self.generic_visit(node)
+        if node.orelse:
+            return node
+        stop = _ast.If(test=_ast.UnaryOp(op=_ast.Not(), operand=node.test), body=[_ast.Break()], orelse=[])
+        loop = _ast.For(target=_ast.Name(id='_w', ctx=_ast.Store()), iter=_ast.Call(
+            func=_ast.Name(id='range', ctx=_ast.Load()), args=[_ast.Constant(value=400)], keywords=[]),
+            body=[stop] + node.body, orelse=[])
+        return _ast.fix_missing_locations(_ast.copy_location(loop, node))
+
+
+def _own_names(tree):
+    # names the code assigns itself: a variable called 'open' is not the builtin (which does not exist in there)
+    return ({n.id for n in _ast.walk(tree) if isinstance(n, _ast.Name) and isinstance(n.ctx, _ast.Store)}
+            | {n.arg for n in _ast.walk(tree) if isinstance(n, _ast.arg)})
+
+
+_BAD_NODES = (_ast.Import, _ast.ImportFrom, _ast.While, _ast.AsyncFunctionDef,''', 2),
+    ('''        return None, f'syntax error line {e.lineno}: {e.msg}'
+    for node in _ast.walk(tree):
+''', '''        return None, f'syntax error line {e.lineno}: {e.msg}'
+    tree = _BoundWhile().visit(tree)
+    own = _own_names(tree)
+    for node in _ast.walk(tree):
+''', 2),
+    ('''        if isinstance(node, _ast.Name) and (node.id in _BAD_NAMES or node.id.startswith('__')):
+            return None, ''', '''        if isinstance(node, _ast.Name) and ((node.id in _BAD_NAMES and node.id not in own) or node.id.startswith('__')):
+            return None, ''', 2),
+    ('''        return f'SyntaxError line {e.lineno}: {e.msg}'
+    for node in _ast.walk(tree):
+''', '''        return f'SyntaxError line {e.lineno}: {e.msg}'
+    tree = _BoundWhile().visit(tree)
+    for node in _ast.walk(tree):
+''', 1),
+    ('''            if not OURS_LOOKS or lk is None or name not in lk.items:
+                raise KeyError(''', '''            if '_LK' not in globals() and (lk is None or name not in lk.items):       # not boxed yet: play on without it
+                b = self.me() if name in ('player', 'me', 'ship', 'hero', 'self') else None
+                self._cache[key] = [b] if b is not None else []
+                self.seen[('all' if every else 'see', name)] = self._cache[key]
+                return list(self._cache[key])
+            if not OURS_LOOKS or lk is None or name not in lk.items:
+                raise KeyError(''', 2),
+    ('''            parts.append('CONTROLLER: ' + self.ctl.status(el) + '\\n' + self.ctl.src)
+''', '''            parts.append('CONTROLLER: ' + self.ctl.status(el) + '\\n' + self.ctl.src)
+            named = re.findall("s[.](?:see|all)[(] *[^A-Za-z0-9]([A-Za-z0-9_ ]+)[^A-Za-z0-9_ ]", self.ctl.src)
+            todo = sorted({n.lower().replace(' ', '_') for n in named} - set(self.looks.items))
+            if todo:
+                parts.append('NOT NAMED YET: ' + ', '.join(todo) + ' - s.see / s.all find nothing until the OBJECTS line gives a box for each')
+''', 1),
     # --- an empty place scores nothing
     ("- Roguelike / adventure / exploration: explore, fight, pick up items, take exits or stairs to progress, avoid dying.",
      "- Roguelike / adventure / exploration: explore, fight, pick up items, take exits or stairs to progress, avoid dying. A room without enemies or "
      "items is DONE: stop firing, line up with the middle of a door or opening and keep walking through it until the screen changes; prefer doors "
      "not used yet. A controller must do this too when it finds no enemies (steer to the door, never stand and fire).\n"
      "- Any game: if the score has not moved for 20 seconds, what you are doing does not work. Say so in LEARNED and change place, target or plan; "
-     "never keep firing where no enemy is visible, and do not stay in a corner.", 2),
+     "never keep firing where no enemy is visible, and do not stay in a corner.\n"
+     "- A ship that TURNS with left / right and shoots straight ahead (Asteroids): do not compute its heading, it is too small to read and it turns "
+     "too fast. Keep turning one way and fire all the time (return 'hold ArrowRight+Space' in every call) and hardly thrust: that beats aiming.", 2),
 ]
