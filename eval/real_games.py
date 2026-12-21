@@ -47,7 +47,7 @@ READ = {
     "blarglike": "() => Math.max(Number(global.gmlplayer_score) || 0, Number(global.gmlhigh_score) || 0)",
     "asteroid_capitalist": "() => globalThis.__kgBest || 0",
 }
-TESTBED_LIST = Path(__file__).resolve().parent / "testbed" / "games.json"
+TESTBED_LIST = Path(os.environ.get("KG_TESTBED_LIST") or Path(__file__).resolve().parent / "testbed" / "games.json")
 ASTEROID_JS = "Action/asteroid-capitalist/web_build/dist/app.js"
 ASTEROID_ANCHOR = "x.score+=t,"
 

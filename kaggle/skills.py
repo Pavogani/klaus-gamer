@@ -1,0 +1,240 @@
+    # [klaus] skills: one-line building blocks for a controller (see kaggle/skills.py in Pavogani/klaus-gamer)
+    _KEYSETS = {'arrows': ('ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'), 'wasd': ('w', 's', 'a', 'd'),
+                'leftright': (None, None, 'ArrowLeft', 'ArrowRight'), 'updown': ('ArrowUp', 'ArrowDown', None, None),
+                'ad': (None, None, 'a', 'd'), 'ws': ('w', 's', None, None)}
+
+    def _speeds(self, blobs):
+        """Velocity (grid units per second) of each blob, by nearest match with the last call's blobs."""
+        old, now, out = self.mem.get('_sk_old'), [], []
+        dt = self.t - old[0] if old else 0.0
+        for b in blobs:
+            v = (0.0, 0.0)
+            if old and 0.05 < dt < 0.7:
+                near = [o for o in old[1] if abs(o[2] - b.w) <= 0.5 * max(o[2], b.w) + 8]
+                if near:
+                    o = min(near, key=lambda o: (o[0] + o[3] * dt - b.x) ** 2 + (o[1] + o[4] * dt - b.y) ** 2)
+                    if _math.hypot(o[0] + o[3] * dt - b.x, o[1] + o[4] * dt - b.y) < 90 + 2 * b.w:
+                        v = ((b.x - o[0]) / dt, (b.y - o[1]) / dt)
+            now.append((b.x, b.y, b.w, v[0], v[1]))
+            out.append(v)
+        self.mem['_sk_new'] = (self.t, now)
+        return out
+
+    def steer(self, p, goal=None, avoid=(), keys='arrows', margin=60):
+        """The keys (joined with +, '' = none) that take p towards goal while keeping clear of the moving blobs in avoid."""
+        up, down, left, right = self._KEYSETS.get(keys, self._KEYSETS['arrows']) if isinstance(keys, str) else keys
+        px, py = self._xy(p)
+        r = 0.4 * max(p.w, p.h) if isinstance(p, Blob) else 15.0
+        m = self.mem
+        if m.get('_sk_t') != self.t:
+            m['_sk_t'], m['_sk_old'] = self.t, m.get('_sk_new')
+        was, v = m.get('_sk_me'), m.get('_sk_v', 250.0)
+        if was and 0.1 < self.t - was[0] < 0.5 and was[3] == was[4] and was[3] != (0, 0):
+            seen = _math.hypot(px - was[1], py - was[2]) / (self.t - was[0])
+            if 30 < seen < 1200:
+                v = m['_sk_v'] = 0.8 * v + 0.2 * seen          # own speed, learned while the direction is steady
+        run = was[4] if was else (0, 0)                        # still in force until this call's answer arrives
+        dirs = [(x, y) for y in (0, -1, 1) for x in (0, -1, 1)
+                if (y >= 0 or up) and (y <= 0 or down) and (x >= 0 or left) and (x <= 0 or right)]
+        foes = [b for b in (avoid or []) if isinstance(b, Blob)][:40]
+        F = _np.array([(b.x, b.y, 0.4 * max(b.w, b.h) + r) + tuple(vv) for b, vv in zip(foes, self._speeds(foes))],
+                      dtype=float).reshape(-1, 5)
+        ts = _np.arange(1, 14) * 0.1
+        unit = lambda d: _np.array(d, dtype=float) / (_math.hypot(*d) or 1.0)
+        best = None
+        for a in dirs:
+            for b in dirs:                                     # a now, b from 0.6 s on
+                vel = _np.array([unit(run) if t <= 0.2 else unit(a) if t <= 0.7 else unit(b) for t in ts]) * v * 0.1
+                path = _np.clip(_np.array([px, py]) + _np.cumsum(vel, 0), 8, 991)
+                cost = 0.0
+                if len(F):
+                    dx = path[:, None, 0] - (F[:, 0] + ts[:, None] * F[:, 3])
+                    dy = path[:, None, 1] - (F[:, 1] + ts[:, None] * F[:, 4])
+                    gap = _np.hypot(dx, dy) - F[:, 2]
+                    soon = (1.6 - ts)[:, None]
+                    cost += float(((gap < 0) * 900.0 * soon).sum()
+                                  + (_np.clip((margin - gap) / margin, 0, 1) ** 2 * 120.0 * soon).sum())
+                    edge = _np.minimum(path, 999 - path).min(1)
+                    cost += float((_np.clip((90 - edge) / 90, 0, 1) * 12.0).sum())      # corners are traps
+                if goal is not None:
+                    gx, gy = self._xy(goal)
+                    d = _np.hypot(path[:, 0] - gx, path[:, 1] - gy)
+                    cost += 0.35 * float(d[-1]) + 0.25 * float(d.min())
+                cost += (a != run) * 2.0 + (a != b) * 1.0 + (a == (0, 0)) * 0.5
+                if best is None or cost < best[0]:
+                    best = (cost, a)
+        a = best[1]
+        m['_sk_me'] = (self.t, px, py, run, a)
+        return '+'.join(k for k in (up if a[1] < 0 else down if a[1] > 0 else None,
+                                    left if a[0] < 0 else right if a[0] > 0 else None) if k)
+
+    def _openings(self, p, walls, tol=40):
+        """[(x0, x1, top, bottom)] of the walls at or to the right of p, nearest first; walls = their colours."""
+        walls = [walls] if walls and not isinstance(walls[0], (tuple, list)) else list(walls or [])
+        H, W, _ = self._cur.shape
+        mask = _np.zeros((H, W), bool)
+        for c in walls:
+            mask |= _np.abs(self._cur - _np.array(list(c)[:3], dtype=_np.int16)).max(-1) <= tol
+        x0 = int(_clamp((p.x0 - 60) * W / 1000.0, 0, W - 1))
+        body = mask & ~(mask[:, x0:].mean(1) > 0.6)[:, None]   # floor and ceiling strips are not walls to pass
+        solid, out, x = body.sum(0) > 0.1 * H, [], x0
+        while x < W and len(out) < 6:
+            if not solid[x]:
+                x += 1
+                continue
+            end = x
+            while end + 1 < W and solid[end + 1:end + 4].any():
+                end += 1
+            fill, run, start = body[:, x:end + 1].mean(1) > 0.25, [], None
+            for i, f in enumerate(list(fill) + [True]):
+                if not f and start is None:
+                    start = i
+                elif f and start is not None:
+                    if i - start > 0.05 * H:
+                        run.append((start > 0 and i < H, i - start, start, i))   # walls on both sides: the opening
+                    start = None
+            if run:
+                r = max(run)
+                out.append((x * 1000.0 / W, (end + 1) * 1000.0 / W, r[2] * 1000.0 / H, r[3] * 1000.0 / H))
+            x = end + 1
+        return [w for w in out if w[1] > p.x0]
+
+    @staticmethod
+    def _flap_fit(q):
+        """Gravity and flap speed from the last seconds: after a flap at T, y = y0 - up (t - T) + g (t - T)^2 / 2."""
+        h, seg = q['h'], []
+        for T, end in zip(q['tap'], q['tap'][1:] + [1e9]):
+            pts = [(t, y) for t, y in h if T + 0.03 < t < min(end, T + 0.9)]
+            for i in range(1, len(pts)):
+                if abs(pts[i][1] - pts[i - 1][1]) < 1 and pts[i][0] - T > 0.45:      # lying on the ground
+                    pts = pts[:i]
+                    break
+            if len(pts) >= 2:
+                seg.append((T, pts))
+        if sum(len(k[1]) - 1 for k in seg) < 4:
+            return
+        best = None
+        for off in (-0.08, -0.04, 0.0, 0.04):
+            A, Y = [], []
+            for T, pts in seg:                                 # differences within a segment: y0 drops out
+                (t0, y0) = pts[0]
+                for t, y in pts[1:]:
+                    d, d0 = t - T - off, t0 - T - off
+                    A.append((-(d - d0), 0.5 * (d * d - d0 * d0)))
+                    Y.append(y - y0)
+            A, Y = _np.array(A), _np.array(Y)
+            w = _np.ones(len(Y))
+            for _ in range(3):                                 # robust: a crash or a wrong match counts less
+                sol = _np.linalg.lstsq(A * w[:, None], Y * w, rcond=None)[0]
+                r = _np.abs(A @ sol - Y)
+                w = 1.0 / _np.sqrt(1.0 + (r / 12.0) ** 2)
+            e = float(_np.median(r))
+            if 60 < sol[0] < 3000 and 200 < sol[1] < 9000 and (best is None or e < best[0]):
+                best = (e, sol[0], sol[1], off)
+        if best is not None and best[0] < 25:
+            k = 0.5 if q['n'] < 6 else 0.2
+            q['n'] += 1
+            q['up'] += k * (float(best[1]) - q['up'])
+            q['g'] += k * (float(best[2]) - q['g'])
+            q['off'] = q.get('off', 0.0) + k * (best[3] - q.get('off', 0.0))
+
+    def fly(self, p, walls, key='Space'):
+        """One-button flyer (flap up, fall down) past walls with openings: the whole controller. p = the player,
+        walls = the walls' colours. Learns gravity, flap and wall speed, then plans the flaps 1.5 s ahead."""
+        m, t, lag = self.mem, self.t, 0.2
+        q = m.setdefault('_fl', {'h': [], 'tap': [], 'g': 1200.0, 'up': 420.0, 'n': 0, 'sp': 150.0, 'w': [], 'home': float(p.y)})
+        y = float(p.y)
+        if q['h'] and (t - q['h'][-1][0] > 1.0 or abs(y - q['h'][-1][1]) > 260):         # a new flight
+            q.update(h=[], tap=[], w=[], home=y, was=q['home'], runs=([], t), sent=[])
+        q['h'] = [k for k in q['h'] if k[0] > t - 4.0] + [(t, y)]
+        # A command starts at the next call (0.2 s later, 0.4 s when a decision is late); until then the one before runs.
+        ran, start = q.get('runs', ([], t))
+        q['tap'] = [k for k in q['tap'] if t - 4.0 < k] + [start + k for k in ran if start + k < t]
+        q['runs'] = (q.get('sent', []), t)
+        q['sent'] = []
+        if len(q['h']) >= 7 and max(k[1] for k in q['h'][-7:]) - min(k[1] for k in q['h'][-7:]) < 4:
+            if q['n'] and y > q.get('was', y) + 60:
+                q['floor'] = y + p.h / 2.0                     # lying there after a crash: that is the floor
+            q['h'], q['home'] = [], y                          # not flying: a start or game-over screen
+            q['sent'] = [0.02]
+            return f'tap {key}'
+        self._flap_fit(q)
+        g, up = q['g'], q['up']
+        wall = self._openings(p, walls)
+        if q['w'] and wall and 0.1 < t - q['w'][0] < 0.5:      # wall speed, from walls with the same opening
+            d = [(o[0] - n[0]) / (t - q['w'][0]) for n in wall for o in q['w'][1]
+                 if abs(o[2] - n[2]) < 15 and abs(o[3] - n[3]) < 15 and 8 < o[0] - n[0] < 260 and n[0] > 1 and n[1] < 998]
+            if d:
+                q['sp'] += 0.3 * (sorted(d)[len(d) // 2] - q['sp'])
+        q['w'] = (t, wall)
+        # where the player is and how fast: the last flap's parabola through the last observations
+        off = q.get('off', 0.0)                                # how much later than planned a flap really acts
+        taps = [k + off for k in q['tap'] + [t + k for k in q['runs'][0] if k < lag]]
+        past = [k for k in taps if k <= t - 0.02]
+        if past:
+            tau = min(t - past[-1], 1.4)
+        elif len(q['h']) > 1:                                  # no flap of ours yet: speed from the last two places
+            (ta, ya), (tb, yb) = q['h'][-2:]
+            tau = _clamp(((yb - ya) / max(0.05, tb - ta) + 0.5 * g * (tb - ta) + up) / g, 0.0, 1.4)
+        else:
+            tau = up / g
+        pts = [(k, v) for k, v in q['h'][-3:] if not past or k > past[-1] + 0.02]
+        arc = lambda d: -up * d + 0.5 * g * d * d
+        if len(pts) > 1 and past:                              # average out the noise of single observations
+            y = 0.6 * y + 0.4 * sum(v + arc(tau) - arc(k - past[-1]) for k, v in pts) / len(pts)
+        dt, todo = 0.04, [k - t for k in taps if k > t - 0.02]
+        for i in range(int(round(lag / dt))):                  # what is already decided
+            if todo and todo[0] < (i + 0.5) * dt:
+                todo.pop(0)
+                tau = 0.0
+            y += arc(tau + dt) - arc(tau)
+            tau += dt
+        # plan: V[k][y] = cost to go with k * dt since the last flap; a flap sets k = 0
+        n, K, low = 36, 35, q.get('floor', 995.0)
+        ys = _np.arange(0.0, 1001.0, 5.0)
+        half, rw = p.h / 2.0, p.w / 2.0
+        fall = _np.array([arc((k + 1) * dt) - arc(k * dt) for k in range(K)])
+        mid = q['home']
+        if wall:
+            mid = q['home'] = (wall[0][2] + wall[0][3]) / 2
+        V = _np.repeat(((ys - mid) ** 2 / 400.0)[None, :], K, 0)
+        nxt = _np.minimum(_np.arange(K) + 1, K - 1)
+        pos = _np.clip((ys[None, :] + fall[:, None]) / 5.0, 0.0, len(ys) - 1.0)     # where each (k, y) falls to, in cells
+        i0 = _np.minimum(pos.astype(int), len(ys) - 2)
+        fr, kk = pos - i0, _np.arange(K)[:, None]
+        for i in range(n - 1, -1, -1):
+            at = lag + (i + 1) * dt
+            now = next(((w[2] + w[3]) / 2 for w in wall if w[1] - q['sp'] * at > p.x - rw), None)   # the next opening then
+            now = now if now is not None else (wall[-1][2] + wall[-1][3]) / 2 if wall else mid
+            c = _np.clip(abs(ys - now) - 20, 0, None) ** 2 / 400.0 + _np.where((ys < half + 5) | (ys > low - half - 8 - 0.05 * up), 4000.0, 0.0)
+            for x0, x1, top, bot in wall:
+                a0, a1 = x0 - q['sp'] * at, x1 - q['sp'] * at
+                if a0 < p.x + rw + 6 + 0.03 * q['sp'] and a1 > p.x - rw - 6 - 0.03 * q['sp']:
+                    room = _np.minimum(ys - half - top, bot - half - 0.05 * up - ys)
+                    c = c + _np.where(room < 0, 6000.0 + _np.clip(-room, 0, 300) * 20,
+                                      1500.0 * _np.exp(-_np.clip(room, 0, 200) / 3.5))
+            M = c + V[nxt]
+            stay = M[kk, i0] * (1 - fr) + M[kk, i0 + 1] * fr
+            flap = stay[:1] + 1.0                              # a flap is k = 0: then it moves as after one
+            V = _np.minimum(stay, flap)
+            if i < 10:
+                q.setdefault('pl', {})[i] = (stay, flap)
+        flaps = []
+        for i in range(10):                                    # 0.2 s until the next call, 0.2 s more in case it is missed
+            stay, flap = q['pl'][i]
+            k = int(min(K - 1, round(tau / dt)))
+            if _np.interp(y, ys, flap[0]) < _np.interp(y, ys, stay[k]) and (not flaps or i * dt - flaps[-1] > 0.13):
+                flaps.append(i * dt)
+                tau = 0.0
+            y += arc(tau + dt) - arc(tau)
+            tau += dt
+        q.pop('pl', None)
+        q['sent'] = [k + 0.02 for k in flaps]
+        out, at = [], 0.0
+        for k in flaps:
+            if k - at > 0.015:
+                out.append(f'wait {int(round((k - at) * 1000))}')
+            out.append(f'tap {key}')
+            at = k + 0.11                                      # a tap takes 0.11 s of the program
+        return '; '.join(out) or 'wait 100'
+
