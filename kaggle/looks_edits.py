@@ -5,6 +5,9 @@ The base notebook is goodpjw2008's public "looks + lab" notebook on Kaggle; the 
 1. Speed. A decision has 0.2 s. Late ones start one step late and ruin reactive play, and the coach's and the lab's
    screenshots were prepared inside the step (0.15 s and more). They are prepared in the request's own thread now,
    and detection and tracking do the same work with fewer array passes (tests/test_looks_speed.py: same results).
+2. The coach and the lab learn about the skills in skills.py (s.steer, s.fly).
+3. An empty place scores nothing. In our labs the hero often stood in a cleared room or a corner and fired at
+   nothing for a minute and more, next to an open door.
 """
 
 LAZY = '''        self.view_box = self.box
@@ -120,4 +123,21 @@ EDITS = [
             for i, j in zip(*(k.tolist() for k in _np.nonzero(ok))):
                 cand.setdefault(i, []).append((float(D[i, j]), j))
 ''', 2),
+    # --- the skills, for the coach and the lab
+    ("  s.dist(a, b) -> distance of blobs or (x, y) points;",
+     "  s.steer(p, goal, foes, keys='wasd') -> the movement keys ('w+d', '' = none) that take p to goal (a blob, (x, y) or None) and dodge the "
+     "moving blobs in foes. It looks 1.3 s ahead and allows for the delay, far better than your own if-else: use it for ALL dodging, chasing and "
+     "collecting; keys: 'wasd', 'arrows', 'leftright', 'updown', 'ad' or 'ws'\\n"
+     "  s.fly(p, walls, key='Space') -> the whole line for a one-button flyer (flappy bird, helicopter); it learns gravity and the flap and plans "
+     "through the gaps. p = the flyer, walls = list of the wall colours [(r, g, b)]. Just: return s.fly(p, [(46, 139, 46)])\\n"
+     "  s.dist(a, b) -> distance of blobs or (x, y) points;", 2),
+    ("    away = 'a' if f.x > p.x else 'd'\\n    return f'hold {away}+Mouse {f.x} {f.y}'\\n",
+     "    k = s.steer(p, (500, 500), foes, keys='wasd')\\n    return f'hold {k}+Mouse {f.x} {f.y}' if k else f'hold Mouse {f.x} {f.y}'\\n", 2),
+    # --- an empty place scores nothing
+    ("- Roguelike / adventure / exploration: explore, fight, pick up items, take exits or stairs to progress, avoid dying.",
+     "- Roguelike / adventure / exploration: explore, fight, pick up items, take exits or stairs to progress, avoid dying. A room without enemies or "
+     "items is DONE: stop firing, line up with the middle of a door or opening and keep walking through it until the screen changes; prefer doors "
+     "not used yet. A controller must do this too when it finds no enemies (steer to the door, never stand and fire).\n"
+     "- Any game: if the score has not moved for 20 seconds, what you are doing does not work. Say so in LEARNED and change place, target or plan; "
+     "never keep firing where no enemy is visible, and do not stay in a corner.", 2),
 ]

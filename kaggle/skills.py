@@ -20,8 +20,10 @@
         self.mem['_sk_new'] = (self.t, now)
         return out
 
-    def steer(self, p, goal=None, avoid=(), keys='arrows', margin=60):
+    def steer(self, p, goal=None, avoid=(), keys='arrows', margin=75):
         """The keys (joined with +, '' = none) that take p towards goal while keeping clear of the moving blobs in avoid."""
+        if p is None:
+            return ''
         up, down, left, right = self._KEYSETS.get(keys, self._KEYSETS['arrows']) if isinstance(keys, str) else keys
         px, py = self._xy(p)
         r = 0.4 * max(p.w, p.h) if isinstance(p, Blob) else 15.0
@@ -34,36 +36,35 @@
             if 30 < seen < 1200:
                 v = m['_sk_v'] = 0.8 * v + 0.2 * seen          # own speed, learned while the direction is steady
         run = was[4] if was else (0, 0)                        # still in force until this call's answer arrives
+        if self.t - (was[0] if was else -9.0) > 0.7:
+            run = (0, 0)
         dirs = [(x, y) for y in (0, -1, 1) for x in (0, -1, 1)
                 if (y >= 0 or up) and (y <= 0 or down) and (x >= 0 or left) and (x <= 0 or right)]
-        foes = [b for b in (avoid or []) if isinstance(b, Blob)][:40]
+        foes = [b for b in ([avoid] if isinstance(avoid, Blob) else avoid or []) if isinstance(b, Blob)][:40]
         F = _np.array([(b.x, b.y, 0.4 * max(b.w, b.h) + r) + tuple(vv) for b, vv in zip(foes, self._speeds(foes))],
                       dtype=float).reshape(-1, 5)
         ts = _np.arange(1, 14) * 0.1
-        unit = lambda d: _np.array(d, dtype=float) / (_math.hypot(*d) or 1.0)
-        best = None
-        for a in dirs:
-            for b in dirs:                                     # a now, b from 0.6 s on
-                vel = _np.array([unit(run) if t <= 0.2 else unit(a) if t <= 0.7 else unit(b) for t in ts]) * v * 0.1
-                path = _np.clip(_np.array([px, py]) + _np.cumsum(vel, 0), 8, 991)
-                cost = 0.0
-                if len(F):
-                    dx = path[:, None, 0] - (F[:, 0] + ts[:, None] * F[:, 3])
-                    dy = path[:, None, 1] - (F[:, 1] + ts[:, None] * F[:, 4])
-                    gap = _np.hypot(dx, dy) - F[:, 2]
-                    soon = (1.6 - ts)[:, None]
-                    cost += float(((gap < 0) * 900.0 * soon).sum()
-                                  + (_np.clip((margin - gap) / margin, 0, 1) ** 2 * 120.0 * soon).sum())
-                    edge = _np.minimum(path, 999 - path).min(1)
-                    cost += float((_np.clip((90 - edge) / 90, 0, 1) * 12.0).sum())      # corners are traps
-                if goal is not None:
-                    gx, gy = self._xy(goal)
-                    d = _np.hypot(path[:, 0] - gx, path[:, 1] - gy)
-                    cost += 0.35 * float(d[-1]) + 0.25 * float(d.min())
-                cost += (a != run) * 2.0 + (a != b) * 1.0 + (a == (0, 0)) * 0.5
-                if best is None or cost < best[0]:
-                    best = (cost, a)
-        a = best[1]
+        N = len(dirs)
+        U = _np.array([(x / (_math.hypot(x, y) or 1.0), y / (_math.hypot(x, y) or 1.0)) for x, y in dirs])
+        # every plan = one move for 0.2 s, one for 0.4 s and one for the rest; it starts 0.2 s from now
+        ia, ib, ic = (k.ravel() for k in _np.meshgrid(*[_np.arange(N)] * 3, indexing='ij'))
+        vel = _np.empty((N ** 3, 13, 2))
+        vel[:, :2], vel[:, 2:4], vel[:, 4:8], vel[:, 8:] = U[dirs.index(run)], U[ia, None], U[ib, None], U[ic, None]
+        path = _np.clip(_np.array([px, py]) + _np.cumsum(vel * v * 0.1, 1), 8, 991)
+        cost = (ia != dirs.index(run)) * 1.0 + (ia != ib) * 0.5 + (ib != ic) * 0.5 + (ia == 0) * 0.5
+        if len(F):
+            gap = _np.hypot(path[:, :, None, 0] - (F[:, 0] + ts[:, None] * F[:, 3]),
+                            path[:, :, None, 1] - (F[:, 1] + ts[:, None] * F[:, 4])) - F[:, 2]
+            soon = 1.6 - ts
+            near = gap.min(2)
+            cost = cost + ((near < 0) * soon).sum(1) * 900.0 + ((_np.clip((margin - near) / margin, 0, 1) ** 2) * soon).sum(1) * 2000.0
+            edge = _np.minimum(path, 999 - path).min(2)
+            cost = cost + (_np.clip((90 - edge) / 90, 0, 1) * 12.0).sum(1)              # corners are traps
+        if goal is not None:
+            gx, gy = self._xy(goal)
+            d = _np.hypot(path[:, :, 0] - gx, path[:, :, 1] - gy)
+            cost = cost + 0.4 * d.mean(1) + 0.56 * d.min(1)
+        a = dirs[ia[int(_np.argmin(cost))]]
         m['_sk_me'] = (self.t, px, py, run, a)
         return '+'.join(k for k in (up if a[1] < 0 else down if a[1] > 0 else None,
                                     left if a[0] < 0 else right if a[0] > 0 else None) if k)
@@ -141,6 +142,8 @@
     def fly(self, p, walls, key='Space'):
         """One-button flyer (flap up, fall down) past walls with openings: the whole controller. p = the player,
         walls = the walls' colours. Learns gravity, flap and wall speed, then plans the flaps 1.5 s ahead."""
+        if p is None:
+            return 'wait 100'
         m, t, lag = self.mem, self.t, 0.2
         q = m.setdefault('_fl', {'h': [], 'tap': [], 'g': 1200.0, 'up': 420.0, 'n': 0, 'sp': 150.0, 'w': [], 'home': float(p.y)})
         y = float(p.y)
