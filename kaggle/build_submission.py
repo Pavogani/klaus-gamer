@@ -16,6 +16,7 @@ The base is a copy of ozertuu's public "GGA Agent 0.429+" notebook (its own cred
   pong's ball), and the paddle advice stops with a wait instead of '', which kept the key held;
 - with no player found yet, the controller advice alternates movement keys (s.me() needs them to change);
 - controllers get s.cross (where a ball will cross a line, bounces included) and s.go (a timed press);
+- s.find and s.moving take a box, so an obstacle is not lost in one blob with the ground it stands on;
 - in turn games the coach is told to chain every move it is sure of, not one move per 10-second reply;
 - in the scored rerun, a model server that cannot start no longer ends the notebook. In an ordinary
   save it still does, so the problem is seen before submitting.
@@ -227,11 +228,48 @@ EDITS = [
         return f'hold {plus if d > 0 else neg} {ms}'
 """),
     ("""s.lead(blob, 0.2) -> predicted (x, y) ahead of moving blob\\n""",
-     """s.lead(blob, 0.2) -> predicted (x, y) ahead of moving blob\\n  s.cross(ball, x=320, lo=60, hi=790) -> """
-     """the y where the ball will cross the line x=320, bouncing off walls at y=60 and y=790 (with y=900 """
-     """instead of x: the x where it crosses y=900); None while it moves away\\n  s.go(p.y, target_y, 'q', 'a', """
-     """speed=460) -> the timed command that moves you there (first key: smaller x or y; speed = your units """
+     """s.lead(blob, 0.2) -> predicted (x, y) ahead of moving blob\\n  s.cross(ball, x=100, lo=20, hi=980) -> """
+     """the y where the ball will cross the line x=100, bouncing off walls at y=20 and y=980 (with y=900 """
+     """instead of x: the x where it crosses y=900); None while it moves away\\n  s.go(p.y, target_y, 'ArrowUp', 'ArrowDown', """
+     """speed=600) -> the timed command that moves you there (first key: smaller x or y; speed = your units """
      """per second)\\n"""),
+    # trex: the dinosaur, the ground line and the cacti touch, so they were one blob as wide as the screen and the
+    # controller saw no cactus. Looking only above the ground: 171 to 1098 points against 61 (local, 4 min)
+    ("""    def find(self, rgb, tol=CTL_TOL, min_n=1):
+        key = ('f', tuple(int(v) for v in list(rgb)[:3]), int(tol), int(min_n))
+""", """    @staticmethod
+    def _boxed(mask, box):
+        if box is None:
+            return mask
+        h, w = mask.shape
+        x0, y0, x1, y1 = box
+        (x0, x1), (y0, y1) = sorted((max(0, x0), max(0, x1))), sorted((max(0, y0), max(0, y1)))
+        part = (slice(int(y0 * h / 1000), int(y1 * h / 1000) + 1), slice(int(x0 * w / 1000), int(x1 * w / 1000) + 1))
+        out = _np.zeros_like(mask)
+        out[part] = mask[part]
+        return out
+
+    def find(self, rgb, tol=CTL_TOL, min_n=1, box=None):
+        box = None if box is None else tuple(float(v) for v in box)
+        key = ('f', tuple(int(v) for v in list(rgb)[:3]), int(tol), int(min_n), box)
+"""),
+    ("""            self._cache[key] = ctl_blobs(d <= tol, min_n=min_n, img=self._cur, static=self._static)
+""", """            self._cache[key] = ctl_blobs(self._boxed(d <= tol, box), min_n=min_n, img=self._cur, static=self._static)
+"""),
+    ("""    def moving(self, tol=CTL_TOL, min_n=1):
+        key = ('m', int(tol), int(min_n))
+""", """    def moving(self, tol=CTL_TOL, min_n=1, box=None):
+        box = None if box is None else tuple(float(v) for v in box)
+        key = ('m', int(tol), int(min_n), box)
+"""),
+    ("""                self._cache[key] = ctl_blobs(ctl_motion_mask(self._cur, self._prev, tol), min_n=min_n,
+""", """                self._cache[key] = ctl_blobs(self._boxed(ctl_motion_mask(self._cur, self._prev, tol), box), min_n=min_n,
+"""),
+    ("""  s.moving() -> blobs that changed since the last call;""",
+     """  Things of one colour that touch are ONE blob: a player, the ground line and an obstacle standing on it come """
+     """back as one wide blob. Then look only where it matters: s.find(rgb, tol, box=(x0, y0, x1, y1)), e.g. the """
+     """strip ahead of a runner and above the ground, box=(300, 400, 999, 700); s.moving(box=...) too. blob.x0, """
+     """blob.x1, blob.y0, blob.y1 = edges.\\n  s.moving() -> blobs that changed since the last call;"""),
 ]
 
 NAMED_FIRST = '''
