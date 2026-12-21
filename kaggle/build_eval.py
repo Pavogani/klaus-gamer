@@ -20,8 +20,8 @@ from pathlib import Path
 sys.path.insert(0, f'{WORKING_DIR}/kg_eval')
 import real_games
 
-LAB = Path(WORKING_DIR) / 'lab'
-LAB.mkdir(parents=True, exist_ok=True)
+KG_OUT = Path(WORKING_DIR) / 'lab'
+KG_OUT.mkdir(parents=True, exist_ok=True)
 TRACE = {'file': None, 't': 0.0}
 
 
@@ -56,7 +56,7 @@ real_games.load_agent = lambda path: LabAgent()
 if chromium.wait():
     print('warning: Chromium install returned an error')
 if FLASH_ARGS is not None:
-    MANAGER.wait_until(25 * 60)
+    MANAGER.wait_until(55 * 60)     # 185 GB of weights: 7 to 14 min as a rule, 47 min once; games without the model spoil the mean
 print(f'model={MANAGER.state} at {time.time() - NOTEBOOK_START_TIME:.0f}s', flush=True)
 listed = json.loads(real_games.TESTBED_LIST.read_text(encoding='utf-8'))['games']
 ids = ([g for g, row in listed.items() if row['held_out'] == (LAB_GAMES == 'held_out')]
@@ -70,10 +70,10 @@ for g in ids:
     if time.time() - NOTEBOOK_START_TIME > LAB_STOP_S:
         print('time budget reached, not played:', g)
         continue
-    (LAB / g).mkdir(exist_ok=True)
-    with open(LAB / g / 'trace.jsonl', 'w', encoding='utf-8') as TRACE['file']:
+    (KG_OUT / g).mkdir(exist_ok=True)
+    with open(KG_OUT / g / 'trace.jsonl', 'w', encoding='utf-8') as TRACE['file']:
         try:
-            r = real_games.play(harness, g, Path('unused'), LAB_MINUTES, LAB / g, testbed)
+            r = real_games.play(harness, g, Path('unused'), LAB_MINUTES, KG_OUT / g, testbed)
             scores[g] = r['score_estimate'] or 0.0
             print(f"LAB {g:14s} {scores[g]:.3f} raw {r['raw_best']} turns {r['decisions']} speed {r['render_speed']} "
                   f"refused {r['refused']} errors {r['agent_errors']} model {MANAGER.state}", flush=True)
