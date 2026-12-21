@@ -174,12 +174,16 @@ EDITS = [
         fixed = _np.zeros(n + 1, bool)
     order = [int(i) for i in _np.lexsort((-cnt[1:], fixed[1:])) + 1 if cnt[i] >= min_n][:limit]
 """),
+    # gauntlet: the player stands still while fire is held, so 'hold ArrowRight+Space' never left the first room and
+    # the coach decided the keyboard was dead (local check: direction + fire 0 movement, direction alone runs)
     # binding: while s.me() was None the controller held a+s, which pinned the player in a corner, and
     # s.me() needs the movement keys to change 3 times before it can find anyone: so it never did
     ("""if you cannot find it, fire or keep still rather than hold one direction (that pins it in a corner).""",
      """if you cannot find it, alternate opposite movement keys each call ('hold a' if s.n % 2 else 'hold d') """
      """rather than hold one direction: that pins it in a corner, and s.me() finds the player only after the """
-     """movement keys have changed a few times."""),
+     """movement keys have changed a few times. In some games firing roots the player to the spot: if it does """
+     """not move while a direction and fire are held together, the keys are not broken; hold the direction """
+     """alone to travel, and add fire only while a target is lined up."""),
     ("""s.t -> seconds running;""", """s.t -> seconds running;  s.n -> calls so far;"""),
     # kaboom and blackhole: one click per reply, a reply every 10-25 s, so 11-18 moves in 4 minutes
     ("""chain several moves with ; only when you are sure of them, and check""",
