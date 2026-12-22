@@ -5,7 +5,7 @@ The base notebook is goodpjw2008's public "looks + lab" notebook on Kaggle; the 
 1. Speed. A decision has 0.2 s. Late ones start one step late and ruin reactive play, and the coach's and the lab's
    screenshots were prepared inside the step (0.15 s and more). They are prepared in the request's own thread now,
    and detection and tracking do the same work with fewer array passes (tests/test_looks_speed.py: same results).
-2. The coach and the lab learn about the skills in skills.py (s.steer, s.fly, s.stack).
+2. The coach and the lab learn about the skills in skills.py (s.steer, s.fly, s.stack, s.route).
 3. A fire key held for long is pressed anew, and controllers are no longer thrown out for a while loop, a variable
    called open or an object without a box.
 4. An empty place scores nothing. In our labs the hero often stood in a cleared room or a corner and fired at
@@ -136,6 +136,10 @@ EDITS = [
      "falling-block game (Tetris): it finds the pieces, plans the landings, turns, moves and drops. Box = the inside of the well (not the "
      "preview), keys = left, right, turn, drop. Never write your own; just: return s.stack((400, 50, 700, 950)). If pieces land in the wrong "
      "columns, correct the box, cols or rows\\n"
+     "  s.route(p, goals, walls, foes, keys='arrows', fire='') -> the whole line for a maze or a map with walls (Pac-Man, dungeon, tank or "
+     "sokoban-like corridors): the shortest way around the walls to the nearest goal, turning in time, that no foe reaches first; it runs when "
+     "cornered. goals = blobs, points or the COLOUR of the things to collect (r, g, b); None = explore. walls = list of the wall colours, foes = "
+     "list of blobs. Never write your own way-finding; just: return s.route(p, (255, 255, 255), [(0, 0, 235)], foes)\\n"
      "  s.dist(a, b) -> distance of blobs or (x, y) points;", 2),
     ("    away = 'a' if f.x > p.x else 'd'\\n    return f'hold {away}+Mouse {f.x} {f.y}'\\n",
      "    k = s.steer(p, (500, 500), foes, keys='wasd')\\n    return f'hold {k}+Mouse {f.x} {f.y}' if k else f'hold Mouse {f.x} {f.y}'\\n", 2),

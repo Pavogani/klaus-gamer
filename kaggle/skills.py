@@ -428,3 +428,245 @@
             return f'tap {soft} {n}'
         q['until'] = t + (0.4 if way == 0 else 0.8)
         return f'tap {drop}' if way == 0 else f'hold {soft} 600'
+
+    @staticmethod
+    def _wave(free, w, start, limit=None, rate=1.0):
+        """Steps from the start cells to every free cell (flat arrays with a blocked rim, -1 = not reached); with
+        limit, a cell only counts when we are there before limit says so (the time until an enemy can be there)."""
+        dist, open_ = _np.full(free.size, -1, _np.int32), free.copy()
+        f, k, tag = _np.unique(start), 0, _np.zeros(free.size, _np.int32)
+        dist[f], open_[f] = 0, False
+        while f.size:
+            k += 1
+            n = _np.concatenate((f - 1, f + 1, f - w, f + w))
+            n = n[open_[n]]
+            if limit is not None and n.size:
+                n = n[limit[n] > k * rate]
+            i = _np.arange(n.size)
+            tag[n] = i
+            f = n[tag[n] == i]                                 # every cell once
+            open_[f] = False
+            dist[f] = k
+        return dist
+
+    @staticmethod
+    def _big(m, n):
+        """The parts of mask m that hold a filled n x n square (what lies outside the picture counts as filled)."""
+        def full(a, lo, hi, need):
+            a = _np.pad(a, n, constant_values=need)
+            I = _np.pad(a.astype(_np.int32).cumsum(0).cumsum(1), ((1, 0), (1, 0)))
+            H, W = a.shape
+            y, x = _np.arange(n, H - n), _np.arange(n, W - n)
+            k = I[y + hi][:, x + hi] - I[y + lo][:, x + hi] - I[y + hi][:, x + lo] + I[y + lo][:, x + lo]
+            return k == n * n if need else k > 0
+        return full(full(m, 0, n, True), 1 - n, 1, False)
+
+    def route(self, p, goals=None, walls=(), foes=(), keys='arrows', fire='', tol=40):
+        """The whole line that takes p around the walls to the nearest of goals (blobs, points or colours), on a way that no
+        foe reaches first; without goals it explores, without a safe way it runs. walls = their colours, fire = a key to hold too."""
+        rest = f'hold {fire} 150' if fire else 'wait 100'
+        if p is None:
+            return rest
+        names = self._KEYSETS.get(keys, self._KEYSETS['arrows']) if isinstance(keys, str) else keys
+        q, t = self.mem.setdefault('_rt', {'v': 0.0, 'size': 0.0, 'key': None, 'still': 0, 'trail': [], 'aim': None}), self.t
+        H, W, _ = self._cur.shape
+        c = 1 if min(p.w * W, p.h * H) < 14000 else 2           # pixels per cell
+        gh, gw = H // c, W // c
+        w = gw + 2
+        cell = lambda x, y: (int(_clamp(y * H / 1000.0 / c, 0, gh - 1)) + 1) * w + int(_clamp(x * W / 1000.0 / c, 0, gw - 1)) + 1
+        walls = [walls] if len(walls) and not isinstance(walls[0], (tuple, list)) else list(walls)
+        mask = _np.zeros((H, W), bool)
+        for k in walls[:8]:
+            mask |= _np.abs(self._cur - _np.array(list(k)[:3], dtype=_np.int16)).max(-1) <= tol
+        size = q['size'] = _clamp(max(0.98 * q['size'], min(p.w * W, p.h * H) / 1000.0 / c), 2.0, 30.0)
+        x, y = p.x * W / 1000.0 / c, p.y * H / 1000.0 / c      # in cells
+        # own speed and direction, from the last call
+        head, was = (0, 0), q.get('was')
+        sx, sy = self.shift[0] * W / 1000.0 / c, self.shift[1] * H / 1000.0 / c
+        if was and 0.05 < t - was[0] < 0.7:
+            dx, dy = x - was[1] - sx, y - was[2] - sy
+            far = max(abs(dx), abs(dy))
+            if far > 0.6 and far < 4 * size:
+                v = far / (t - was[0])                         # top speed: steps with a stop or a turn in them say little
+                q['v'] += (1.0 if v > q['v'] else 0.08) * (v - q['v'])
+                head = ((1 if dx > 0 else -1), 0) if abs(dx) > abs(dy) else (0, (1 if dy > 0 else -1))
+            q['still'] = 0 if far > 0.6 else q['still'] + 1
+            q['trail'] = [(a + sx, b + sy) for a, b in q['trail']]
+            if q['aim']:
+                q['aim'] = (q['aim'][0] + sx, q['aim'][1] + sy, q['aim'][2])
+        q['was'] = (t, x, y)
+        if not q['trail'] or _math.hypot(q['trail'][-1][0] - x, q['trail'][-1][1] - y) > 2 * size:
+            q['trail'] = q['trail'][-60:] + [(x, y)]
+        foes = [b for b in ([foes] if isinstance(foes, Blob) else foes or [])][:20]
+        single = isinstance(goals, Blob) or (isinstance(goals, tuple) and len(goals) in (2, 3) and not isinstance(goals[0], (tuple, list, Blob)))
+        goals = [goals] if single else list(goals or [])
+        dots = [k for k in goals if not isinstance(k, Blob) and len(k) == 3]                 # colours: every pixel of them is a goal
+        goals = [k for k in goals if isinstance(k, Blob) or len(k) == 2]
+        spot = _np.zeros((H, W), bool)
+        for k in dots[:4]:
+            spot |= _np.abs(self._cur - _np.array(list(k), dtype=_np.int16)).max(-1) <= tol + 20
+        # goals and walls can share a colour (white dots, white page): no bigger than the player = goal, else wall
+        mask &= ~spot | self._big(spot, int(1.2 * size * c) + 1)
+        solid = mask[:gh * c, :gw * c].reshape(gh, c, gw, c).sum((1, 3)) >= c * c / 2.0
+        I = _np.zeros((gh + 1, gw + 1), _np.int32)
+        I[1:, 1:] = solid.cumsum(0).cumsum(1)
+        spot = (spot & ~mask)[:gh * c, :gw * c].reshape(gh, c, gw, c).any((1, 3))
+        yy, xx = _np.mgrid[0:gh, 0:gw]
+        away = _np.hypot(xx + 0.5 - x, yy + 0.5 - y)
+        plan = None
+        for room in (0.5, 0.36, 0.2):                          # how much space the player needs, in own sizes
+            r = int(round(room * size))
+            y0, y1 = _np.clip(_np.arange(gh) - r, 0, gh), _np.clip(_np.arange(gh) + r + 1, 0, gh)
+            x0, x1 = _np.clip(_np.arange(gw) - r, 0, gw), _np.clip(_np.arange(gw) + r + 1, 0, gw)
+            ok = (I[y1][:, x1] - I[y0][:, x1] - I[y1][:, x0] + I[y0][:, x0]) == 0
+            near = _np.where(ok, away, 1e9)
+            j = int(near.argmin())
+            if near.flat[j] > 1.3 * size:
+                continue
+            free = _np.zeros((gh + 2, w), bool)
+            free[1:-1, 1:-1] = ok
+            free = free.ravel()
+            begin = (j // gw + 1) * w + j % gw + 1
+            late = int(q['v'] * 0.2 + 0.5)
+            for _i in range(late):                             # still running on for 0.2 s
+                n = begin + head[0] + head[1] * w
+                if head == (0, 0) or not free[n]:
+                    break
+                begin = n
+            limit, rate = None, 1.0
+            if foes:
+                hunt = free.copy()
+                at = []
+                for b in foes:
+                    k = cell(*self._xy(b))
+                    at += [k + a + e * w for a in (-1, 0, 1) for e in (-1, 0, 1)]
+                at = _np.clip(_np.array(at), 0, free.size - 1)
+                hunt[at] = True
+                hunt[:w] = hunt[-w:] = hunt[::w] = hunt[w - 1::w] = False
+                d = self._wave(hunt, w, at)
+                d = _np.where(d < 0, 10 ** 6, d)
+                gap = max(0.0, float(d[begin]) - late)         # the foes run on for 0.2 s too
+                limit = d - late - min(1.3 * size, 0.5 * gap)
+                if gap < 15 * size:                            # a foe is near: keep out of ways that end in a trap
+                    b = max(1, int(0.5 * size + 0.5))
+                    by, bx = divmod(begin, w)
+                    yy2, xx2 = _np.mgrid[-b - 1:b + 2, -b - 1:b + 2]
+                    rim = (_np.maximum(abs(yy2), abs(xx2)) == b + 1)
+                    ry, rx = _np.clip(by + yy2, 0, gh + 1), _np.clip(bx + xx2, 0, w - 1)
+                    shut = free.copy()
+                    shut[(ry * w + rx)[~rim]] = False
+                    ways = []
+                    for side in (yy2 == -b - 1, yy2 == b + 1, xx2 == -b - 1, xx2 == b + 1):
+                        n = _np.unique((ry * w + rx)[side])
+                        n = n[free[n] & (limit[n] > b)]
+                        if n.size:
+                            ways.append((int((self._wave(shut, w, n, limit - b, rate) >= 0).sum()), n))
+                    if ways:
+                        most = max(k for k, _n in ways)
+                        for k, n in ways:
+                            if k < 0.35 * most:
+                                free[n] = False
+            dist = self._wave(free, w, [begin], limit, rate)
+            if foes and dist.max() < size:                     # no safe way at all: run where the foes come last
+                for limit in (d - late, d + 3 * size):
+                    dist = self._wave(free, w, [begin], limit, rate)
+                    if dist.max() >= size:
+                        break
+            best = None
+            # what lies between here and begin is as good as collected
+            ey, ex = begin // w - 0.5, begin % w - 0.5
+            half = 0.45 * size + 0.5
+            swept = lambda a, b: (min(x, ex) - half <= a) & (a <= max(x, ex) + half) & (min(y, ey) - half <= b) & (b <= max(y, ey) + half)
+            keep = q.get('goal')                               # the last target, still there: no dithering between two
+            if goals:
+                off = _np.array([a + e * w for a in range(-r - 1, r + 2) for e in range(-r - 1, r + 2)])
+                g = _np.array([cell(*self._xy(b)) for b in goals[:400]])
+                D = _np.where(dist < 0, 10 ** 6, dist)
+                every = D[_np.clip(g[:, None] + off[None], 0, D.size - 1)]
+                d = every.min(1).astype(float)
+                if len(goals) > 1:                             # already on it: the next one
+                    d[swept(g % w - 0.5, g // w - 0.5)] += 5 * size
+                    if keep:
+                        d[_np.hypot(g % w - 0.5 - keep[0], g // w - 0.5 - keep[1]) < 0.5 * size] *= 0.6
+                i = int(d.argmin())
+                if d[i] < 5 * 10 ** 5:
+                    best = int(_np.clip(g[i] + off[int(every[i].argmin())], 0, D.size - 1))
+            if dots:
+                D = _np.where(dist < 0, 10 ** 6, dist).reshape(gh + 2, w)[1:-1, 1:-1]
+                D = _np.where(spot & ~swept(xx + 0.5, yy + 0.5), D, 10 ** 6)
+                if keep:
+                    D = _np.where(_np.hypot(xx + 0.5 - keep[0], yy + 0.5 - keep[1]) < 0.5 * size, 0.6 * D, D)
+                i = int(D.argmin())
+                if D.flat[i] < 5 * 10 ** 5 and (best is None or D.flat[i] < dist[best]):
+                    best = (i // gw + 1) * w + i % gw + 1
+            q['goal'] = (best % w - 0.5 + sx, best // w - 0.5 + sy) if best is not None else None
+            if best is None and (foes or not (goals or dots)) and dist.max() > 0:
+                if foes:                                       # no safe way to a goal: where the foes are latest
+                    best = int(_np.where(dist < 0, -1e9, limit - dist + 0.1 * dist).argmax())
+                else:                                          # explore: far away and not where we have been
+                    aim = q['aim']
+                    k = cell(aim[0] * c * 1000.0 / W, aim[1] * c * 1000.0 / H) if aim else -1
+                    if not aim or t - aim[2] > 8 or q['still'] > 4 or dist[k] < 1.5 * size:
+                        val = dist.reshape(gh + 2, w)[1:-1, 1:-1].astype(float)
+                        for a, b in q['trail']:
+                            val = _np.where(_np.hypot(xx - a, yy - b) < 5 * size, val * 0.8, val)
+                        i = int(val.argmax())
+                        q['aim'] = (i % gw + 0.5, i // gw + 0.5, t)
+                        k = (i // gw + 1) * w + i % gw + 1
+                    best = k
+            if best is not None and dist[best] >= 0:
+                plan = (dist, best, begin, j)
+                if goals or dots or not foes:
+                    break
+            if best is not None:
+                break
+        q['plan'] = None
+        if plan is None:
+            return rest
+        dist, at, begin, j = plan
+        way, last = [], None                                   # back from the goal, straight on where possible
+        while dist[at] > 0:
+            for s_ in ([last] if last else []) + [1, -1, w, -w]:
+                if dist[at - s_] == dist[at] - 1:
+                    break
+            way.append(s_)
+            at, last = at - s_, s_
+        way.reverse()
+        legs, few = [], int(0.5 * size) + 1                      # [direction, cells], without the small jogs
+        for s_ in way[:int(12 * size)]:
+            if legs and legs[-1][0] == s_:
+                legs[-1][1] += 1
+            else:
+                if len(legs) > 1 and legs[-1][1] < few:
+                    legs.pop()
+                    if legs[-1][0] == s_:
+                        legs[-1][1] += 1
+                        continue
+                legs.append([s_, 1])
+        if len(legs) > 1 and len(way) <= 12 * size and legs[-1][1] < few:
+            legs.pop()                                         # the last bit to the exact pixel of the goal
+        if len(legs) > 1 and legs[0][1] < few and q['still'] < 2 and head != (0, 0) and legs[0][0] != head[0] + head[1] * w:
+            legs.pop(0)                                        # a pixel back or aside is no reason to turn round
+        if q['still'] >= 2 and near.flat[j] > 0.8:             # caught on a corner: first to the middle of the free way
+            dx, dy = j % gw + 0.5 - x, j // gw + 0.5 - y
+            legs = [[(1 if dx > 0 else -1) if abs(dx) > abs(dy) else (w if dy > 0 else -w), 99]]
+        elif not legs:
+            legs = [[{(1, 0): 1, (-1, 0): -1, (0, 1): w, (0, -1): -w}.get(head), 99]]
+        name = {-w: names[0], w: names[1], -1: names[2], 1: names[3]}
+        line, left, plus = [], 0.45, '+' + fire if fire else ''
+        for i, (s_, n) in enumerate(legs):                     # a turn: both keys for a moment around the corner
+            k, k2 = name.get(s_), name.get(legs[i + 1][0]) if i + 1 < len(legs) else None
+            last_ = n / max(q['v'], 4 * size)
+            if not k:
+                break
+            if not k2 or last_ >= left:
+                line.append(f'hold {k}{plus} {int(1000 * left)}')
+                break
+            if n >= few and last_ > 0.08:
+                line.append(f'hold {k}{plus} {int(1000 * last_ - 40)}')
+                last_ = 0.04
+            line.append(f'hold {k}+{k2}{plus} {int(1000 * last_ + 40)}')
+            left -= n / max(q['v'], 4 * size) + 0.04
+            if left < 0.05:
+                break
+        return '; '.join(line) or rest
