@@ -8,7 +8,7 @@ The notebook's cells run as they are, without the ones that install or start Kag
 agent run from start to finish, and does the model understand our texts and use the skills. It does NOT predict the
 score: the small model is weaker and answers at another speed. One game at a time, or the games share its speed.
 
-<out>/<game>/trace.jsonl is the same as in the labs. LOCAL_THINK sets the coach's reasoning tokens (Kaggle: 2000).
+<out>/<game>/trace.jsonl is the same as in the labs. LOCAL_THINK sets the coach's reasoning tokens (default 0, Kaggle: 2000).
 """
 import contextlib, importlib, io, json, os, random, shlex, signal, socket, subprocess, sys, tempfile, threading, time, types, warnings
 import urllib.request
@@ -58,8 +58,12 @@ for _c in json.loads(Path(os.environ["NB"]).read_text(encoding="utf-8"))["cells"
     exec(compile(_s, "cell", "exec"), globals())
 
 # a smaller memory for the conversations than on Kaggle, and less reasoning: this model writes more slowly
-COACH_THINK = int(os.environ.get("LOCAL_THINK", 700))
+COACH_THINK = int(os.environ.get("LOCAL_THINK", 0))
 LAB_THINK = min(LAB_THINK, COACH_THINK)
+if not COACH_THINK:                                # cut off while it reasons, this model repeats its answer again and again
+    _post_full = FlashNextBackend._post_full
+    FlashNextBackend._post_full = lambda self, body, timeout: _post_full(
+        self, dict(body, chat_template_kwargs={"enable_thinking": False}, stop=["</think>", "<think>"]), timeout)
 CONVO_TRIM_AT, LAB_TRIM_AT = 14000, 14000
 LAB_OUT = min(LAB_OUT, 1500)
 

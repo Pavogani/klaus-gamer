@@ -14,13 +14,15 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 SKILLS = (HERE / "skills.py").read_text(encoding="utf-8").strip("\n") + "\n\n"
 ANCHOR = "    def pixel(self, x, y):\n"
+KINDS = (HERE / "kinds.py").read_text(encoding="utf-8")
+LAB_END = "print(f'lab on={LAB_ON}: up to"
 
 
 def build(base: Path, out: Path, title: str) -> None:
     meta = json.loads((base / "kernel-metadata.json").read_text(encoding="utf-8"))
     nb = json.loads((base / meta["code_file"]).read_text(encoding="utf-8"))
     from looks_edits import EDITS
-    edits = [(ANCHOR, SKILLS + ANCHOR, 2), *EDITS]
+    edits = [(ANCHOR, SKILLS + ANCHOR, 2), *EDITS, (LAB_END, "\n" + KINDS + "\n\n" + LAB_END, 1)]
     for old, new, times in edits:
         hits = 0
         for c in nb["cells"]:
