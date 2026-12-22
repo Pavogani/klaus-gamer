@@ -5,7 +5,7 @@ The base notebook is goodpjw2008's public "looks + lab" notebook on Kaggle; the 
 1. Speed. A decision has 0.2 s. Late ones start one step late and ruin reactive play, and the coach's and the lab's
    screenshots were prepared inside the step (0.15 s and more). They are prepared in the request's own thread now,
    and detection and tracking do the same work with fewer array passes (tests/test_looks_speed.py: same results).
-2. The coach and the lab learn about the skills in skills.py (s.steer, s.fly, s.stack, s.route, s.paddle, s.jump).
+2. The coach and the lab learn about the skills in skills.py (s.steer, s.fly, s.stack, s.route, s.paddle, s.jump, s.shoot).
 3. A fire key held for long is pressed anew, and controllers are no longer thrown out for a while loop, a variable
    called open or an object without a box.
 4. An empty place scores nothing. In our labs the hero often stood in a cleared room or a corner and fired at
@@ -146,6 +146,11 @@ EDITS = [
      "  s.jump((x0, y0, x1, y1), key='Space', start='') -> the whole line for an endless runner (dinosaur, hurdles): it learns the speed and the "
      "jump and times every jump. Box = the runner when it STANDS on the ground (read it off the grid), start = the key that starts anew if not "
      "the jump key. Never write your own; just: return s.jump((20, 660, 90, 915))\\n"
+     "  s.shoot(player, None, 'wasd', 'arrows', doors) -> the whole line for a hero in rooms on one screen (the picture does not scroll) who walks "
+     "with four keys and shoots with four others: finds the enemies itself, keeps away from them, shoots, and when nobody is left walks through the "
+     "doors, room after room. 'wasd' = keys to walk ('arrows' or a tuple up, down, left, right), 4th = 'arrows' or the one fire key of a hero who "
+     "shoots where he looks, doors = middle of each side: return s.shoot(s.see('player'), None, 'wasd', 'arrows', "
+     "[(500, 975), (975, 500), (500, 25), (25, 500)], start='Enter'); start = the key that starts a new game\\n"
      "  s.dist(a, b) -> distance of blobs or (x, y) points;", 2),
     ("    away = 'a' if f.x > p.x else 'd'\\n    return f'hold {away}+Mouse {f.x} {f.y}'\\n",
      "    k = s.steer(p, (500, 500), foes, keys='wasd')\\n    return f'hold {k}+Mouse {f.x} {f.y}' if k else f'hold Mouse {f.x} {f.y}'\\n", 2),

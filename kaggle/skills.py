@@ -923,3 +923,304 @@
                 return (f'wait {w}; ' if w > 15 else '') + f'hold {key} {hold}'
             break
         return 'wait 100'
+
+    def _face(self, q, learn=None):
+        """Remember how the player looks (learn = his blob, once the keys proved it is him), or find him by it: (x, y, w, h)."""
+        f = self._cur
+        H, W, _ = f.shape
+        faces = q.setdefault('faces', [])
+        g = _np.pad(f, ((1, 1), (1, 1), (0, 0)), 'edge').astype(_np.float32)                      # a little blurred, half size
+        g = (g[:-2] + 2 * g[1:-1] + g[2:]) / 4
+        g = ((g[:, :-2] + 2 * g[:, 1:-1] + g[:, 2:]) / 4)[::2, ::2]
+        if learn is not None:
+            w, h = max(8, min(28, int(learn.w * W / 1000))), max(8, min(28, int(learn.h * H / 1000)))
+            sizes = q.setdefault('sizes', [])
+            sizes.append((w, h))
+            del sizes[:-15]
+            mw, mh = sorted(k[0] for k in sizes)[len(sizes) // 2], sorted(k[1] for k in sizes)[len(sizes) // 2]
+            if len(sizes) < 3 or abs(w - mw) > 2 or abs(h - mh) > 2:       # merged with something: not a good picture of him
+                return None
+            w, h = q.setdefault('size', (mw, mh))
+            x, y = int(learn.x * W / 1000 - w / 2) // 2, int(learn.y * H / 1000 - h / 2) // 2
+            if x < 0 or y < 0 or 2 * x + w > W or 2 * y + h > H:
+                return None
+            box = (slice(y, y + h // 2), slice(x, x + w // 2))
+            a, on = g[box].copy(), (_np.abs(f - q['bg']).max(-1) > 45)[::2, ::2][box].astype(_np.float32)
+            if on.sum() < 0.3 * on.size or any(_np.abs((k - a) * o[..., None]).sum() < 25 * 3 * o.sum() for k, o in faces):
+                return None
+            faces.append((a, on))
+            del faces[:-6]
+            return None
+        best = None
+        for i, (a, on) in enumerate(faces):                    # only his own pixels count, not the floor around him
+            win = _np.lib.stride_tricks.sliding_window_view(g, a.shape[:2], axis=(0, 1))          # y, x, colour, h, w
+            e = (_np.abs(win - a.transpose(2, 0, 1)) * on).sum((2, 3, 4)) / (3 * on.sum())
+            y, x = _np.unravel_index(int(e.argmin()), e.shape)
+            if best is None or e[y, x] < best[0]:
+                h, w = a.shape[0] * 2, a.shape[1] * 2
+                best = (e[y, x], (2 * x + w / 2) * 1000 / W, (2 * y + h / 2) * 1000 / H, w * 1000 / W, h * 1000 / H, i)
+        q['err'] = round(float(best[0]), 1) if best is not None else None
+        return best[1:] if best is not None and best[0] < 26 else None       # x, y, w, h, which look
+
+    def _foes(self, hint, keys):
+        """(player, foes, bullets) = the things that are not scenery: against a plain background everything that is not static, else
+        what differs from the picture of the last seconds. Our own bullets (small, flying away)
+        are left out. keys = the direction held during the last step, hint = where the player should be."""
+        m, t, f = self.mem, self.t, self._cur
+        q = m.setdefault('_fo', {'bg': None, 'old': [], 't': -9.0})
+        H, W, _ = f.shape
+        if (q['bg'] is None or q['bg'].shape != f.shape or (_np.abs(f - q['bg']).max(-1) > 45).mean() > 0.4
+                or (_np.abs(f - q['last']).max(-1) > 20).mean() > 0.15):
+            q.update(bg=f.copy(), last=f, since=_np.full((H, W), t, _np.float32), room=t, hole=None, old=[])       # a new room or a cut
+        elif t - q['room'] < 1.0:
+            q['bg'] = f.copy()                                 # still fading in
+        still = _np.abs(f - q['last']).max(-1) <= 20
+        q['since'][~still] = t
+        q['last'] = f
+        # stood there for 3 s: scenery now. Sooner in a new room: what moved away since the first picture left a ghost there
+        old = t - q['since'] > (0.7 if t - q['room'] < 5.0 else 3.0)
+        q['bg'][old] = f[old]
+        k = f[::3, ::3].reshape(-1, 3) >> 4
+        n = _np.bincount((k[:, 0] << 8) | (k[:, 1] << 4) | k[:, 2])
+        plain = n.max() > 0.55 * len(k)
+        if plain:
+            mask = self._things()[0]
+            if self._static is not None:
+                mask = mask & ~self._static
+        else:
+            mask = _np.abs(f - q['bg']).max(-1) > 45
+        blobs = [b for b in ctl_blobs(mask, limit=60, min_n=3, img=f) if max(b.w, b.h) < 300]
+        big = sum(max(b.w, b.h) >= 20 for b in blobs)
+        if plain or big - q.get('big', big) < 5:
+            q['big'], q['many'] = big, 0
+        else:
+            q['many'] += 1                                     # not only a flash
+        if q['many'] >= 2:                                     # many new things at once: another room that looks alike
+            q.update(big=0, many=0, bg=f.copy(), since=_np.full((H, W), t, _np.float32), room=t, hole=None, old=[])
+            blobs = []
+        # follow every thing from picture to picture; the one that goes where the keys say is the player
+        dt, now, (kx, ky) = t - q['t'], [], keys
+        ok = 0.05 < dt < 0.5
+        pairs = sorted((_math.hypot(o['x'] - b.x, o['y'] - b.y) + 2 * abs(o['s'] - max(b.w, b.h)), i, j)
+                       for i, o in enumerate(q['old']) for j, b in enumerate(blobs)) if ok else []
+        was, taken = {}, set()
+        for e, i, j in pairs:
+            if e > 260:
+                break
+            if i not in taken and j not in was:
+                taken.add(i)
+                was[j] = q['old'][i]
+        for j, b in enumerate(blobs):
+            o = was.get(j)
+            k = {'x': b.x, 'y': b.y, 's': max(b.w, b.h), 'me': o['me'] if o else 0.0, 'v': (0.0, 0.0), 'b': b, 'n': o['n'] + 1 if o else 0}
+            if o:
+                dx, dy = b.x - o['x'], b.y - o['y']
+                k['v'] = (dx / dt, dy / dt)
+                far = _math.hypot(dx, dy)
+                if (kx or ky) and far > 5:
+                    k['me'] = 0.9 * k['me'] + (dx * kx + dy * ky) / far / _math.hypot(kx, ky)
+                elif kx or ky:
+                    k['me'] = 0.9 * k['me'] - 0.1              # maybe it only stands at a wall
+                elif far > 12:
+                    k['me'] -= 0.5                             # moves without a key
+            now.append(k)
+        for i, o in enumerate(q['old']):                       # hidden for a moment: remember the player
+            if i not in taken and o['me'] > 2.5 and t - o.get('t', q['t']) < 1.5:
+                now.append(dict(o, v=(0.0, 0.0), t=o.get('t', q['t'])))
+        q['old'], q['t'] = now, t
+        best = max(now, key=lambda k: k['me'], default=None)
+        if best is not None and best['me'] > 5 and best['n'] > 5 and best['v'] != (0.0, 0.0):
+            self._face(q, best['b'])
+        k = self._face(q) if q.get('faces') else None
+        if k:
+            x, y, w, h, i = k
+            z = q.setdefault('fixed', [x, y, 0])
+            if abs(z[0] - x) + abs(z[1] - y) > 6:
+                z[:] = [x, y, 0]
+            elif kx or ky:
+                z[2] += 1
+                if z[2] > 7:                                   # he walks and this stays: a piece of scenery, not his look
+                    del q['faces'][i]
+                    z[:] = [0, 0, 0]
+                    k = None
+        if k:
+            if best is None or best['me'] <= 2.5 or abs(best['x'] - x) > w or abs(best['y'] - y) > h:       # lost him: by his looks
+                hint = Blob(int(x), int(y), int(w), int(h), int(w * h), int(x - w / 2), int(y - h / 2), int(x + w / 2), int(y + h / 2))
+                for o in now:
+                    o['me'] = min(o['me'], 2.0)
+                near = [o for o in now if abs(o['x'] - x) < 0.6 * w and abs(o['y'] - y) < 0.6 * h and max(o['b'].w, o['b'].h) < 1.8 * max(w, h)]
+                best = min(near, key=lambda o: abs(o['x'] - x) + abs(o['y'] - y), default=None)
+                if best is not None:
+                    best['me'] = 2.6
+        me = best['b'] if best is not None and best['me'] > (1.6 if t - q['room'] < 4.0 else 2.5) else None
+        if me is None:
+            me = hint
+        else:
+            me = Blob(best['x'], best['y'], me.w, me.h, me.n, me.x0, me.y0, me.x1, me.y1, *me.rgb)
+        size = float(_clamp(max(me.w, me.h), 15, 120))
+        if t - q['room'] < 1.0 or q['hole'] is None:
+            q['hole'] = (me.x, me.y, size)
+        elif q['hole']:
+            x, y, k = q['hole']
+            if max(abs(me.x - x), abs(me.y - y)) > k + 0.6 * size:
+                box = (slice(int(max(0, y - k) * H / 1000), int((y + k) * H / 1000) + 1), slice(int(max(0, x - k) * W / 1000), int((x + k) * W / 1000) + 1))
+                q['bg'][box] = f[box]
+                q['hole'] = ()
+        out, shots = [], []
+        for k in now:
+            b, v = k['b'], k['v']
+            if abs(b.x - me.x) < 0.5 * size + b.w / 2 and abs(b.y - me.y) < 0.5 * size + b.h / 2:
+                continue
+            if max(b.w, b.h) >= max(14, 0.45 * size) and min(b.w, b.h) >= 0.2 * size and k['n'] > 0:
+                out.append((b, v))
+            elif v[0] * (me.x - b.x) + v[1] * (me.y - b.y) > 0.5 * _math.hypot(*v) * self.dist(b, me) and _math.hypot(*v) > 60:
+                shots.append(b)                                # it comes at us
+        q['log'] = (me is hint, round(best['me'], 1) if best else None, me, len(out), len(shots))
+        return me, out, shots
+
+    def shoot(self, p, foes=None, move='wasd', aim='mouse', exits=(), goal=None, start='Enter'):
+        """Shooter, arena or dungeon rooms: the whole line. p = the player. foes = list of blobs, None = finds them itself.
+        aim = 'mouse', 'arrows' (four keys that shoot) or the fire key of a hero who shoots where he walks. exits = points of
+        the doors: with nobody left it walks through them, one after the other. start = the key that starts (again): pressed
+        when the player has not answered the keys for a while."""
+        m, t = self.mem, self.t
+        q = m.setdefault('_sh', {'p': None, 'quiet': t, 'way': None, 'aim': None, 'tried': {}, 'room': None})
+        if isinstance(p, Blob):
+            q['p'] = (t, p)
+        elif q['p'] and t - q['p'][0] < 2.0:
+            p = q['p'][1]                                      # hidden for a moment: where we saw it last
+        else:
+            p = Blob(500, 500, 40, 40, 100, 480, 480, 520, 520)
+        ran = q.get('sent', '') if q.get('at', t) < t else ''
+        q['ran'], q['sent'], q['at'] = ran, '', t
+        p, auto, shots = self._foes(p, ctl_keys_dir(q.pop('ran0', '')) or (0.0, 0.0))
+        q['ran0'] = ran
+        # walking speed along x and y (units per second), learned from what the keys did
+        spd, kd = q.setdefault('spd', [200.0, 300.0]), ctl_keys_dir(q.get('ran1', '')) or (0.0, 0.0)
+        q['ran1'] = ran if q.get('full', True) else ''
+        best = max(self.mem['_fo']['old'], key=lambda k: k['me'], default=None)
+        if best is not None and best['me'] > 2.5:
+            for i in (0, 1):
+                u = best['v'][i] * kd[i]
+                if kd[i] and u > 60:
+                    spd[i] += 0.3 * (abs(best['v'][i]) - spd[i])
+        now = ctl_keys_dir(ran) or (0.0, 0.0)
+        part = q.get('part', 0.2)
+        q['run'] = [(1 if c > 0.1 else -1 if c < -0.1 else 0) * part for c in now]
+        q['p'] = (t, p)
+        size = float(_clamp(max(p.w, p.h), 15, 120))
+        if best is not None and best['me'] > 2.5 and best['v'] != (0.0, 0.0) or 'alive' not in q:
+            q['alive'] = t
+        if start and t - q['alive'] > 5.0:                     # title screen, game over
+            q['alive'] = t - 3.0
+            return f'tap {start}'
+        line = self._fight(q, p, size, auto, shots, foes, move, aim, exits, goal)
+        q['sent'] = ' '.join(k for k in _re.split(r'[ +]', line) if k in self._KEYSETS.get(move, ()) or (not isinstance(move, str) and k in move))
+        n = _re.search(r' (\d+)$', line) if 'Mouse' not in line else None
+        q['part'] = min(0.2, int(n.group(1)) / 1000.0) if n else 0.2
+        q['full'] = q['part'] >= 0.2
+        return line
+
+    def _door(self, e):
+        """How much the picture at the side of the screen near e differs from the wall left and right of it (0 = plain wall)."""
+        f, (x, y) = self._cur, e
+        H, W, _ = f.shape
+        flat = min(y, 999 - y) < min(x, 999 - x)               # a door in the top or bottom wall
+        def strip(k):
+            if flat:
+                a, b = (0, 70) if y < 500 else (930, 1000)
+                box = f[a * H // 1000:b * H // 1000, max(0, int((x + k - 35) * W / 1000)):int((x + k + 35) * W / 1000)]
+            else:
+                a, b = (0, 60) if x < 500 else (940, 1000)
+                box = f[max(0, int((y + k - 50) * H / 1000)):int((y + k + 50) * H / 1000), a * W // 1000:b * W // 1000]
+            return _np.percentile(box.reshape(-1, 3), (10, 50, 93), axis=0) if box.size else None       # dark, middle, bright
+        a, sides = strip(0), [k for k in (strip(-220), strip(220)) if k is not None]
+        return min((float(_np.abs(a - k).max()) for k in sides), default=99.0) if a is not None else 99.0
+
+    def _fight(self, q, p, size, auto, shots, foes, move, aim, exits, goal):
+        m, t = self.mem, self.t
+        up, down, left, right = self._KEYSETS.get(move, self._KEYSETS['wasd']) if isinstance(move, str) else move
+        if foes is None:
+            foes = auto
+        else:
+            foes = [(b, (0.0, 0.0)) for b in foes if isinstance(b, Blob) and self.dist(b, p) > 0.4 * size]
+            for i, (b, _v) in enumerate(foes):                 # their speed, if we follow the same thing
+                near = [v for a, v in auto if self.dist(a, b) < 25]
+                foes[i] = (b, near[0] if near else (0.0, 0.0))
+        room = m['_fo']['room']
+        if room != q['room']:
+            here = q.setdefault('here', (0, 0))
+            if q['way'] and self.dist(q.get('seen', (500, 500)), q['way'][0]) < 260:       # through a door: the room next to it
+                x, y = q['way'][0]
+                a, b = min(((y, (0, -1)), (999 - y, (0, 1)), (x, (-1, 0)), (999 - x, (1, 0))))[1]
+                q['here'] = here = (here[0] + a, here[1] + b)
+                q['back'] = (999 - x, 999 - y)
+                e = min(exits or [q['back']], key=lambda e: self.dist(e, q['back']))
+                q['tried'].setdefault((here, tuple(e)), 1)     # where we came from: last
+            q.update(room=room, way=None, quiet=t, dull=[], shot=[])
+        q['seen'] = (p.x, p.y)
+        foes = [k for k in foes if all(self.dist(k[0], e) > 60 for e in q['dull'])]
+        avoid = [b for b, _v in foes] + shots
+        dirs = {(0, -1): up, (0, 1): down, (-1, 0): left, (1, 0): right}
+        if foes:
+            q['quiet'] = t
+            last = q['aim']
+            f, v = min(foes, key=lambda k: self.dist(k[0], p) - (80 if last and self.dist(k[0], last) < 80 else 0))
+            q['aim'] = (f.x, f.y)
+            k = next((k for k in q['shot'] if self.dist(f, k) < 45), None)
+            if k is None:
+                q['shot'].append([f.x, f.y, 0])
+            else:
+                k[2] += 1
+                if k[2] > 25:                                  # shot at it for 5 s and it is still there: not a foe
+                    q['dull'].append((k[0], k[1]))
+            far = self.dist(f, p)
+            T = 0.25 + far / 1100.0
+            s_ = min(1.0, 500.0 / (_math.hypot(*v) + 1e-6))
+            x, y = _clamp(f.x + s_ * v[0] * T, 5, 994), _clamp(f.y + s_ * v[1] * T, 5, 994)
+            dx, dy = x - p.x, y - p.y
+            if aim == 'mouse':
+                k = self.steer(p, goal or (500, 500), avoid, keys=move)
+                return f"hold {k + '+' if k else ''}Mouse {int(x)} {int(y)}"
+            if aim == 'arrows':
+                D = _clamp(far, 180, 330)
+                spots = [(x - D, y), (x + D, y), (x, y - D), (x, y + D)]
+                spots = [k for k in spots if 90 < k[0] < 910 and 90 < k[1] < 910] or [(500, 500)]
+                k = self.steer(p, min(spots, key=lambda k: self.dist(k, p)), avoid, keys=move, margin=110)
+                a = ('ArrowRight' if dx > 0 else 'ArrowLeft') if abs(dx) > abs(dy) else ('ArrowDown' if dy > 0 else 'ArrowUp')
+                return f"hold {k + '+' if k else ''}{a}"
+            wide = 0.4 * (max(f.w, f.h) + size)                # he shoots where he walks: get in line, then at them
+            if min(abs(dx), abs(dy)) < wide or abs(abs(dx) - abs(dy)) < wide:
+                a, b = (0 if abs(dx) < wide else (1 if dx > 0 else -1)), (0 if abs(dy) < wide else (1 if dy > 0 else -1))
+            elif abs(dx) < abs(dy):
+                a, b = (1 if dx > 0 else -1), 0
+            else:
+                a, b = 0, (1 if dy > 0 else -1)
+            k = '+'.join(k for k in (dirs.get((a, 0)) if a else None, dirs.get((0, b)) if b else None) if k)
+            return f"hold {k + '+' if k else ''}{aim}"
+        q['aim'] = None
+        exits = [k for k in exits or [] if len(k) == 2]
+        if not exits or t - q['quiet'] < 0.8:
+            k = self.steer(p, goal or (500, 500), avoid, keys=move)
+            return f'hold {k}' if k else 'wait 100'
+        if q['way'] is not None and (abs(p.x - q['stand'][1]) > 12 or abs(p.y - q['stand'][2]) > 12):
+            q['stand'] = (t, p.x, p.y)
+        if q['way'] is None or t - q['way'][1] > 10.0 or t - q['stand'][0] > 1.3:          # no door there, or something in the way
+            key = lambda e: (q.get('here', (0, 0)), tuple(e))
+            for e in exits:
+                if key(e) not in q['tried'] and self._door(e) < 7.5:
+                    q['tried'][key(e)] = 2                     # looks like plain wall: later
+            e = min(exits, key=lambda e: (q['tried'].get(key(e), 0), self.dist(e, p)))      # the door tried least, then the nearest
+            q['way'], q['stand'] = (tuple(e), t), (t, p.x, p.y)
+            q['tried'][key(e)] = q['tried'].get(key(e), 0) + 1
+        x, y = q['way'][0]
+        side = min(((y, (0, -1)), (999 - y, (0, 1)), (x, (-1, 0)), (999 - x, (1, 0))))[1]
+        # where he will be when this answer starts: the last answer is running until then (what we see is the one before)
+        ax = 0 if side[0] == 0 else 1
+        far, sp = (x - p.x, y - p.y)[ax], q['spd'][ax]
+        far -= sp * q['run'][ax]
+        ms = abs(far) / sp * 1000
+        if abs(far) > 14:                                      # first in line with its middle
+            k = dirs[((1 if far > 0 else -1), 0) if ax == 0 else (0, (1 if far > 0 else -1))]
+            return f'hold {k} {int(max(30, ms))}' if ms < 200 else f'hold {k}'
+        return f'hold {dirs[side]}'
