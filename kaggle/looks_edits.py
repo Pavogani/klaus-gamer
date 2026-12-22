@@ -5,7 +5,7 @@ The base notebook is goodpjw2008's public "looks + lab" notebook on Kaggle; the 
 1. Speed. A decision has 0.2 s. Late ones start one step late and ruin reactive play, and the coach's and the lab's
    screenshots were prepared inside the step (0.15 s and more). They are prepared in the request's own thread now,
    and detection and tracking do the same work with fewer array passes (tests/test_looks_speed.py: same results).
-2. The coach and the lab learn about the skills in skills.py (s.steer, s.fly, s.stack, s.route).
+2. The coach and the lab learn about the skills in skills.py (s.steer, s.fly, s.stack, s.route, s.paddle, s.jump).
 3. A fire key held for long is pressed anew, and controllers are no longer thrown out for a while loop, a variable
    called open or an object without a box.
 4. An empty place scores nothing. In our labs the hero often stood in a cleared room or a corner and fired at
@@ -140,6 +140,12 @@ EDITS = [
      "sokoban-like corridors): the shortest way around the walls to the nearest goal, turning in time, that no foe reaches first; it runs when "
      "cornered. goals = blobs, points or the COLOUR of the things to collect (r, g, b); None = explore. walls = list of the wall colours, foes = "
      "list of blobs. Never write your own way-finding; just: return s.route(p, (255, 255, 255), [(0, 0, 235)], foes)\\n"
+     "  s.paddle(keys=('ArrowLeft', 'ArrowRight'), start='Space') -> the whole line for a paddle and a ball (pong, breakout): it finds the ball "
+     "and the paddle that answers the keys by itself and is there before the ball. keys = (up, down) for an upright paddle, (left, right) for a "
+     "flat one; start = the key that serves or starts. Never look for the paddle yourself; just: return s.paddle(('w', 's'), start='Space')\\n"
+     "  s.jump((x0, y0, x1, y1), key='Space', start='') -> the whole line for an endless runner (dinosaur, hurdles): it learns the speed and the "
+     "jump and times every jump. Box = the runner when it STANDS on the ground (read it off the grid), start = the key that starts anew if not "
+     "the jump key. Never write your own; just: return s.jump((20, 660, 90, 915))\\n"
      "  s.dist(a, b) -> distance of blobs or (x, y) points;", 2),
     ("    away = 'a' if f.x > p.x else 'd'\\n    return f'hold {away}+Mouse {f.x} {f.y}'\\n",
      "    k = s.steer(p, (500, 500), foes, keys='wasd')\\n    return f'hold {k}+Mouse {f.x} {f.y}' if k else f'hold Mouse {f.x} {f.y}'\\n", 2),

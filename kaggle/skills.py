@@ -670,3 +670,256 @@
             if left < 0.05:
                 break
         return '; '.join(line) or rest
+
+    def _things(self):
+        """(mask, blobs) of everything that is not the background colour."""
+        f = self._cur
+        k = f[::3, ::3].reshape(-1, 3) >> 4
+        code = (k[:, 0] << 8) | (k[:, 1] << 4) | k[:, 2]
+        bg = _np.median(f[::3, ::3].reshape(-1, 3)[code == _np.bincount(code).argmax()], 0)
+        mask = _np.abs(f - bg).max(-1) > 60
+        return mask, ctl_blobs(mask, limit=60, min_n=2)
+
+    @staticmethod
+    def _bars(mask):
+        """[(along, across, length, thickness)] of the straight bars along the rows of mask, by their own ends: a line
+        or a panel a pixel away does not join them."""
+        H, W = mask.shape
+        e = _np.diff(_np.pad(mask, ((0, 0), (1, 1))).astype(_np.int8), axis=1)
+        (r, a), b = _np.nonzero(e == 1), _np.nonzero(e == -1)[1]
+        ok = (b - a >= 0.035 * W) & (b - a <= 0.4 * W)
+        done, live = [], []
+        for y, i, j in zip(r[ok].tolist(), a[ok].tolist(), b[ok].tolist()):
+            k = next((k for k in live if k[3] == y - 1 and abs(k[0] - i) <= 2 and abs(k[1] - j) <= 2), None)
+            if k:
+                k[3] = y
+            else:
+                live = [k for k in live if k[3] >= y - 1] + [[i, j, y, y]]
+                done.append(live[-1])
+        return [((i + j) * 500.0 / W, (y0 + y1 + 1) * 500.0 / H, (j - i) * 1000.0 / W, (y1 - y0 + 1) * 1000.0 / H)
+                for i, j, y0, y1 in done]
+
+    def paddle(self, keys=('ArrowLeft', 'ArrowRight'), start='Space'):
+        """Paddle and ball (pong, breakout): the whole controller. keys = (left, right) for a flat paddle, (up, down)
+        for an upright one, by the names of the keys or a third entry 'v'. Finds the bar that answers the keys."""
+        m, t = self.mem, self.t
+        up = len(keys) > 2 or str(keys[0]).lower() in ('arrowup', 'w', 'q')     # an upright paddle
+        q = m.setdefault('_pd', {'bars': [], 'v': 500.0, 'ball': [], 'seen': t, 'cmd': (0, 0.0), 'cmd0': (0, 0.0), 'old': [], 'n': 0})
+        mask, blobs = self._things()
+        if up:
+            mask = mask.T                                      # from here on: a = along the paddle, c = across
+        box = [((b.y, b.x, b.h, b.w) if up else (b.x, b.y, b.w, b.h)) for b in blobs]
+        dt = t - q.get('t', -9.0)
+        q['t'] = t
+        # an answer starts at the next call: cmd0 ran since the last picture, cmd runs from now to the next one
+        (way, ran), (way1, ran1) = q['cmd0'], q['cmd']
+        q['cmd0'], q['cmd'] = q['cmd'], (0, 0.0)
+        bars = [k for k in self._bars(mask) if 3 <= k[3] <= min(60, 0.5 * k[2])]
+        pairs = sorted((abs(b[0] - k['a']) + 5 * abs(b[1] - k['c']), i, j) for i, k in enumerate(q['bars']) for j, b in enumerate(bars)
+                       if abs(b[1] - k['c']) <= 8 and abs(b[2] - k['la']) < 12 and abs(b[0] - k['a']) < 40 + 1500 * min(dt, 0.4))
+        used, hit = set(), set()
+        for _d, i, j in pairs:                                 # every bar is one bar of the last picture
+            if i in hit or j in used:
+                continue
+            hit.add(i)
+            used.add(j)
+            k, b = q['bars'][i], bars[j]
+            if dt < 0.7 and way and k['t'] == t - dt:
+                go = (b[0] - k['a']) * way
+                k['ok'] = _clamp(k['ok'] + _clamp(go, -40, 60), -100, 1000)
+                if ran > 0.15 and dt < 0.3 and go > 20:
+                    q['v'] += 0.2 * (go / min(dt, ran) - q['v'])
+            k.update(a=b[0], c=b[1], la=b[2], t=t)
+        q['bars'] = [k for k in q['bars'] if t - k['t'] < 3 or k['ok'] > 60] + [
+            {'a': b[0], 'c': b[1], 'la': b[2], 't': t, 'ok': 0.0} for j, b in enumerate(bars) if j not in used]
+        mine = max(q['bars'], key=lambda k: k['ok'], default=None)
+        if mine is not None and mine['ok'] < 50:
+            mine = None
+        small = [(a, c) for a, c, la, lc in box if max(la, lc) <= 45 and max(la, lc) <= 2.2 * min(la, lc) + 4]
+        ball, h, fly = None, q['ball'], None
+        if h and t - h[-1][0] < 0.7:                           # the ball: where it should be by now
+            e = t - h[-1][0]
+            va, vc = q.get('bv', (0.0, 0.0))
+            ways = [(h[-1][1] + sa * va * e, h[-1][2] + sc * vc * e) for sa in (1, -1) for sc in (1, -1)]
+            c = [(min(_math.hypot(a - x, b - y) + 15 * i for i, (x, y) in enumerate(ways)), a, b) for a, b in small
+                 if all(_math.hypot(a - x, b - y) > 4 for x, y in q['old'])]              # what stays put is a net or a text
+            if c and min(c)[0] < 40 + 0.4 * _math.hypot(va, vc) * e:
+                ball = min(c)[1:]
+        q['log'] = mine and {k: round(v, 1) for k, v in mine.items()}
+        if ball is None and 0.05 < dt < 0.7:                   # or the small thing that moves
+            c = []
+            for a, b in small:
+                if q['old'] and all(_math.hypot(a - x, b - y) > 12 for x, y in q['old']):
+                    e, x, y = min((_math.hypot(a - x, b - y), x, y) for x, y in q['old'])
+                    if e < 1500 * dt:
+                        c.append((e, a, b, x, y))
+            if c:
+                _, a, b, x, y = min(c)
+                ball, q['ball'] = (a, b), [(t - dt, x, y)]
+                h = q['ball']
+        q['old'] = small
+        if ball:
+            q['seen'] = t
+            if h:
+                e = max(0.05, t - h[-1][0])
+                v = ((ball[0] - h[-1][1]) / e, (ball[1] - h[-1][2]) / e)
+                o = q.get('bv')
+                if o and len(h) > 1 and v[0] * o[0] > 0 and v[1] * o[1] > 0:      # no bounce: average it
+                    v = (0.5 * v[0] + 0.5 * o[0], 0.5 * v[1] + 0.5 * o[1])
+                elif o and len(h) > 1:                         # a bounce in between: the speed, with the new signs
+                    v = tuple(_math.copysign(max(abs(i), abs(j)), i) for i, j in zip(v, o))
+                q['bv'] = v
+            q['ball'] = h[-6:] + [(t, *ball)]
+        elif h and 'bv' in q and t - h[-1][0] < 0.9:           # out of sight (a net, a score, a paddle): it flies on
+            e, (va, vc), (lo, hi) = t - h[-1][0], q['bv'], q.get('room', (0.0, 1000.0))
+            span = max(50.0, hi - lo - 12)
+            z = (h[-1][1] + va * e - lo - 6) % (2 * span)
+            c = h[-1][2] + vc * e
+            if 0 < c < 1000 and (mine is None or (c - mine['c']) * (h[-1][2] - mine['c']) > 0):
+                ball = (lo + 6 + (z if z <= span else 2 * span - z), c)
+                if z > span:
+                    va = -va
+                fly = (va, vc)
+        if t - q['seen'] > 1.6:
+            q['cmd'] = (0, 0.0)
+            q['seen'] = t - 0.8
+            return f'tap {start}'
+        if mine is None:                                       # which bar is ours? move and see
+            q['n'] += 1
+            s_ = 1 if q['n'] % 6 < 3 else -1
+            q['cmd'] = (s_, 0.2)
+            return f'hold {keys[s_ > 0]} 250'
+        at, size, face = mine['a'], mine['la'], mine['c']
+        if mine['t'] < t and way and dt < 0.7:              # hidden (touches a wall): it went on moving
+            at = mine['a'] = _clamp(at + way * q['v'] * min(dt, ran), size / 2, 1000 - size / 2)
+        at = _clamp(at + way1 * q['v'] * min(0.2, ran1), size / 2, 1000 - size / 2)
+        aim = None
+        if ball and 'bv' in q:
+            va, vc = fly or q['bv']
+            H, W = mask.shape                                  # (across, along)
+            lo, hi = 0.0, 1000.0
+            y, x = int(_clamp(ball[1] * H / 1000.0, 0, H - 1)), int(_clamp(ball[0] * W / 1000.0, 0, W - 1))
+            wall = mask[max(0, y - H // 16):y + H // 16 + 1].mean(0) > 0.9
+            i = _np.nonzero(wall[:x])[0]
+            lo = (i[-1] + 1) * 1000.0 / W if i.size else lo
+            i = _np.nonzero(wall[x + 1:])[0]
+            hi = (x + 1 + i[0]) * 1000.0 / W if i.size else hi
+            if fly:
+                lo, hi = q.get('room', (lo, hi))
+            elif hi - lo > 300:
+                q['room'] = (lo, hi)
+            if (face - ball[1]) * vc > 0 and abs(vc) > 20:
+                T = (face - ball[1]) / vc
+                r = 6.0
+                span = max(50.0, hi - lo - 2 * r)
+                z = (ball[0] + va * T - lo - r) % (2 * span)
+                aim = lo + r + (z if z <= span else 2 * span - z)
+                if T > 1.2:                                    # far away: half way is near enough
+                    aim = 0.6 * aim + 0.4 * (lo + hi) / 2
+            else:
+                aim = 0.7 * (lo + hi) / 2 + 0.3 * ball[0]
+        if aim is None or abs(aim - at) < 0.12 * size:
+            q['cmd'] = (0, 0.0)
+            return 'wait 100'
+        s_ = 1 if aim > at else -1
+        ms = _clamp(abs(aim - at) / max(100.0, q['v']), 0.04, 0.45)
+        q['cmd'] = (s_, ms)
+        return f'hold {keys[s_ > 0]} {int(ms * 1000)}'
+
+    def jump(self, box, key='Space', start='', hold=250):
+        """Endless runner: the whole controller. box = (x0, y0, x1, y1) of the runner when it stands on the ground. Learns the
+        speed and the jump, and jumps so that the obstacle passes under the middle of it."""
+        m, t = self.mem, self.t
+        q = m.setdefault('_jp', {'v': 0.0, 'T': 0.6, 'H': 0.0, 'h': [], 'old': None, 'air': -9.0, 'live': t, 'pend': None, 'fit': 0})
+        x0, y0, x1, y1 = [float(k) for k in (box if not isinstance(box, Blob) else (box.x0, box.y0, box.x1, box.y1))]
+        mask, _ = self._things()
+        H, W = mask.shape
+        rows = lambda a, b: slice(int(_clamp(a * H / 1000.0, 0, H - 1)), int(_clamp(b * H / 1000.0, 1, H)))
+        tall = y1 - y0
+        dt = t - q.get('t', -9.0)
+        q['t'] = t
+        if self._prev is not None and self._prev.shape == self._cur.shape and \
+                (_np.abs(self._cur - self._prev).max(-1) > 40).sum() > 0.0008 * H * W:
+            q['live'] = t
+        elif t - q['live'] > 1.0:                              # nothing moves: a start or game-over screen
+            q.update(live=t, old=None, air=-9.0, pend=None)
+            return f'tap {start or key}'
+        band = mask[rows(y0 + 0.1 * tall, y1 - 0.1 * tall)].copy()
+        ahead = int(_clamp((x1 + 8) * W / 1000.0, 0, W - 1))
+        band[band[:, ahead:].mean(1) > 0.5] = False            # the ground line
+        full = band[:, :].sum(0) > max(1.0, 0.12 * band.shape[0])
+        runs, i, join = [], ahead, max(2, int(0.25 * (x1 - x0) * W / 1000.0))
+        while i < W:
+            if not full[i]:
+                i += 1
+                continue
+            e = i
+            while e + 1 < W and full[e + 1:e + 1 + join].any():
+                e += 1
+            top = int(_np.nonzero(band[:, i:e + 1].any(1))[0][0]) * 1000.0 / H
+            runs.append((i * 1000.0 / W, (e + 1) * 1000.0 / W, 0.9 * tall - top))       # left, right, height above the ground
+            i = e + 1
+        runs = [k for k in runs if k[1] - k[0] < 300]
+        if q['old'] and 0.05 < dt < 0.7:                       # speed: how far the obstacles came since the last call
+            d = [(o[0] - n[0]) / dt for n in runs for o in q['old'] if o[1] < 995 and n[1] < 995 and n[0] > x1 + 8
+                 and abs((o[1] - o[0]) - (n[1] - n[0])) < 12 and 60 < (o[0] - n[0]) / dt < 2500]
+            d = [k for k in d if not q['v'] or 0.7 * q['v'] < k < 1.5 * q['v']] or ([] if q['fit'] > 5 else d)
+            if d:
+                k = min(d, key=lambda k: abs(k - q['v'])) if q['v'] else min(d)
+                q['v'] += (0.35 if q['v'] else 1.0) * (k - q['v'])
+                q['fit'] += 1
+        q['old'] = runs
+        # the jump itself: how high the feet are above the ground
+        a, b = int(x0 * W / 1000.0), max(int(x0 * W / 1000.0) + 1, int(x1 * W / 1000.0))
+        r = rows(y0, y1 - 0.1 * tall)
+        look = q.get('look')                                   # the runner's own outline, found again up in the air
+        if look is None or look.shape != (r.stop - r.start, b - a):
+            look = q['look'] = mask[r, a:b].copy()
+        n, fits = max(1.0, float(look.sum())), []
+        for k in range(0, r.start + look.shape[0] // 2, max(1, H // 150)):
+            cut = min(look.shape[0], max(0, k - r.start))      # partly above the picture
+            part = mask[max(0, r.start - k):r.stop - k, a:b]
+            fits.append((float((part & look[cut:cut + part.shape[0]]).sum()) / n - 0.0002 * k, k))
+        sure, k = max(fits)
+        up = k * 1000.0 / H
+        if t - q['air'] < 1.3 and q['air'] < t:
+            if sure > 0.6:
+                q['h'].append((t - q['air'], up))
+            if up < 0.05 * tall and sure > 0.6 and t - q['air'] > 0.35:                   # landed: learn from it
+                s_ = [(k, h) for k, h in q['h'] if h > 0.05 * tall]
+                if len(s_) > 1:
+                    best = None
+                    for T in _np.arange(max(0.3, s_[-1][0]), t - q['air'] + 0.02, 0.03):
+                        z = _np.array([4 * (k / T) * (1 - k / T) for k, _h in s_])
+                        y = _np.array([h for _k, h in s_])
+                        top = float((z * y).sum() / max(1e-6, (z * z).sum()))
+                        e = float(_np.abs(top * z - y).sum())
+                        if best is None or e < best[0]:
+                            best = (e, float(T), top)
+                    if best and best[0] < 0.25 * tall * len(s_):
+                        q['T'] += 0.3 * (best[1] - q['T'])
+                        q['H'] += (0.3 if q['H'] else 1.0) * (best[2] - q['H'])
+                q['air'], q['h'] = -9.0, []
+        elif q['air'] < t:
+            q['h'] = []
+        q['log'] = (round(q['v']), round(q['T'], 2), round(q['H']), round(up), round(sure, 2), [round(k[0]) for k in runs[:3]])
+        if q['pend'] and t < q['pend'] + hold / 1000.0 - 0.2:  # keep the key down until the jump is complete
+            left = q['pend'] + hold / 1000.0 - t - 0.2
+            return f'hold {key} {int(max(0.02, left) * 1000)}' if q['pend'] <= t + 0.2 else f"wait {int((q['pend'] - t - 0.2) * 1000)}; hold {key} {hold}"
+        q['pend'] = None
+        v = q['v'] or 600.0
+        for left, right, h in runs:
+            tin, tout = (left - x1) / v, (right - x0) / v      # over the runner's place from tin to tout
+            if tout < 0.2 or (q['air'] > 0 and tin < q['air'] + q['T'] - t):              # over it already
+                continue
+            go = (tin + tout) / 2 - q['T'] / 2                 # so that the top of the jump is in the middle
+            free = q['T'] * _math.sqrt(max(0.05, 1 - h / max(q['H'], 1.3 * h, 1.0)))
+            go = min(go, tin - (q['T'] - free) / 2 - 0.02)
+            land = q['air'] + q['T'] + 0.03 if q['air'] > 0 else 0.0
+            go = max(go, 0.2, land - t)
+            if go < 0.42:
+                q['pend'] = q['air'] = t + go
+                w = int((go - 0.2) * 1000)
+                return (f'wait {w}; ' if w > 15 else '') + f'hold {key} {hold}'
+            break
+        return 'wait 100'
