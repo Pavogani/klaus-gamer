@@ -61,6 +61,21 @@ def kind_read(line):
     return kind, body and f'def control(s):\n    return {body}\n'
 
 
+def kind_whole(out):
+    """A coach that answers only 'CODE: return s.route(...)' means a controller: put the def line around it."""
+    if 'def control' in out:
+        return out
+    m = re.search(r'(?im)^[ \t*#]*CODE[ \t*]*:[\s`]*(?:python\s+)?(return[ \t]+s\.\w+\(.*\))[ \t`]*$', out)
+    if not m:
+        return out
+    code = f'def control(s):\n    {m.group(1)}\n'
+    try:
+        compile(code, 'coach', 'exec')
+    except (SyntaxError, ValueError):
+        return out
+    return out[:m.start()] + 'CODE:\n```python\n' + code + '```\n'
+
+
 _kind_new_game0, _kind_step0 = QwenAgent._new_game, QwenAgent._step
 _kind_advice0, _kind_brief0 = QwenAgent._ctl_advice, QwenAgent._ctl_brief
 
@@ -76,6 +91,7 @@ def _kind_holds(self, el):
 
 
 def _kind_advice(self, out):
+    out = kind_whole(out)
     if _kind_holds(self, self.last_elapsed) and KIND_HINT[self.kind][0] + '(' not in out:
         if self.ctl is not None:
             self.ctl.renewed = self.last_elapsed
@@ -88,7 +104,7 @@ def _kind_brief(self, el):
     if self.kind in KIND_HINT:
         name, line = KIND_HINT[self.kind]
         text += (f'\nREADY-MADE SKILL: this is a {self.kind.lower()} game and {name} plays it far better than ACT or code of your own. '
-                 f'CODE is this one line inside def control(s), filled in: {line}'
+                 f'Answer CODE with these two lines, filled in:\ndef control(s):\n    {line}'
                  + ('. It is playing already: answer CODE: keep, unless you can give it a better box or keys.' if self.kind_src and self.ctl is not None
                     and self.ctl.on else ''))
     return text
