@@ -826,6 +826,31 @@
         q['cmd'] = (s_, ms)
         return f'hold {keys[s_ > 0]} {int(ms * 1000)}'
 
+    def _runner(self, q, box, mask):
+        """The runner's box: the one we were given, or, when that place stays empty, what stands still on the left while the world moves."""
+        H, W = mask.shape
+        if q.get('arg') != box:                                # a new box from the coach: try that one first
+            q.update(arg=box, box=None, empty=0, still=[])
+        if self.t - q['air'] < 1.3:                            # in the air: the place is empty as it should be
+            return q['box'] or box
+        x0, y0, x1, y1 = q['box'] or box
+        part = mask[int(_clamp(y0 * H / 1000, 0, H - 1)):int(_clamp(y1 * H / 1000, 1, H)), int(_clamp(x0 * W / 1000, 0, W - 1)):int(_clamp(x1 * W / 1000, 1, W))]
+        q['empty'] = q['empty'] + 1 if part.size == 0 or part.mean() < 0.1 else 0
+        m = mask.copy()
+        m[m.mean(1) > 0.5] = False                             # without the ground line
+        now = [(b.x0, b.y0, b.x1, b.y1) for b in ctl_blobs(m, limit=60, min_n=4)
+               if b.x < 450 and 35 < b.y1 - b.y0 < 400 and 12 < b.x1 - b.x0 < 250]
+        still = []
+        for b in now:
+            n = max((k for o, k in q['still'] if max(abs(o[0] - b[0]), abs(o[2] - b[2])) < 14 and abs(o[3] - b[3]) < 14), default=0)
+            still.append((b, n + 1))
+        q['still'] = still
+        if q['empty'] >= 4:
+            k = [b for b, n in still if n >= 4]
+            if k:
+                q.update(box=max(k, key=lambda b: b[3]), empty=0, look=None, v=0.0, H=0.0, fit=0, old=None, h=[])
+        return q['box'] or box
+
     def jump(self, box, key='Space', start='', hold=250):
         """Endless runner: the whole controller. box = (x0, y0, x1, y1) of the runner when it stands on the ground. Learns the
         speed and the jump, and jumps so that the obstacle passes under the middle of it."""
@@ -833,6 +858,7 @@
         q = m.setdefault('_jp', {'v': 0.0, 'T': 0.6, 'H': 0.0, 'h': [], 'old': None, 'air': -9.0, 'live': t, 'pend': None, 'fit': 0})
         x0, y0, x1, y1 = [float(k) for k in (box if not isinstance(box, Blob) else (box.x0, box.y0, box.x1, box.y1))]
         mask, _ = self._things()
+        x0, y0, x1, y1 = self._runner(q, (x0, y0, x1, y1), mask)
         H, W = mask.shape
         rows = lambda a, b: slice(int(_clamp(a * H / 1000.0, 0, H - 1)), int(_clamp(b * H / 1000.0, 1, H)))
         tall = y1 - y0

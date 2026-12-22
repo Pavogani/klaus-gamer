@@ -102,7 +102,7 @@ def ball_game(nb, kind, seed, secs=60):
 def runner(nb, kind, seed, secs=60):
     """Seconds per crash (cap 60) of an endless runner."""
     rng, s = random.Random(seed), state(nb)
-    fast = {"slow": .35, "mid": .6, "fast": .85}[kind] * W
+    fast = {"slow": .35, "mid": .6, "fast": .85, "lost": .6}[kind] * W
     T, top = rng.uniform(.5, .85), rng.uniform(.28, .42) * H   # air time and height of a full jump
     w, h, x, floor = rng.randint(12, 22), rng.randint(20, 34), rng.randint(15, 60), int(H * .8)
     dark = rng.random() < .5
@@ -120,7 +120,8 @@ def runner(nb, kind, seed, secs=60):
             y0 = int(floor - y - h)
             f[max(0, y0):max(0, y0 + h), x:x + w] = fg
             s._prev, s._cur, s.t = s._cur, f, round(look, 3)
-            cmd = s.jump((x * 1000 / W, (floor - h) * 1000 / H, (x + w) * 1000 / W, floor * 1000 / H), "Space")
+            up = 300 if kind == "lost" else 0                  # a box measured on the start screen, where the runner stood higher
+            cmd = s.jump((x * 1000 / W, (floor - h) * 1000 / H - up, (x + w) * 1000 / W, floor * 1000 / H - up), "Space")
             look += .2
             todo = [(p, min(q, look), k) for p, q, k in todo if p < look] + plan(cmd, look)
         t += dt
@@ -149,7 +150,7 @@ def runner(nb, kind, seed, secs=60):
     return secs / (crash + 1)
 
 
-KINDS = {"pong": ball_game, "pong2": ball_game, "breakout": ball_game, "slow": runner, "mid": runner, "fast": runner}
+KINDS = {"pong": ball_game, "pong2": ball_game, "breakout": ball_game, "slow": runner, "mid": runner, "fast": runner, "lost": runner}
 
 
 def one(a):
