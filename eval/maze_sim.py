@@ -1,12 +1,13 @@
 """Offline test of the maze skill (s.route): random mazes with dots and ghosts, drawn as small pictures.
 
-    python eval/maze_sim.py [mazes per kind]        # SKILLS=<other skills.py> compares another version
+    NB=<agent notebook> python eval/maze_sim.py [mazes per kind]        # WRONG=box|none: the player is not given; SKILLS=<other skills.py> compares another version
 
 Timing as in the browser games: 30 ticks a second, a command takes effect 0.2 s after the look, now and then 0.4 s.
 A turn key is remembered until the turn is possible (Pac-Man style); in the kind "held" the player only moves while a key
 is down. KINDS: ghosts that wander or hunt, as fast as the player or slower, thin or solid walls, none at all. No maze
 here is copied from a game.
 """
+import json
 import os
 import random
 import sys
@@ -26,10 +27,20 @@ if os.environ.get("SKILLS"):
 # ghosts, chance that a ghost hunts at a crossing, ghost moves per 5 player moves, solid walls
 KINDS = {"empty": (0, 0.0, 5, False), "wander": (4, 0.0, 5, False), "hunt": (3, 0.6, 4, False), "solid": (4, 0.3, 5, True),
          "held": (3, 0.3, 4, True)}
+WRONG = os.environ.get("WRONG", "")                          # "box": the skill gets a wrong place as the player, "none": no player at all
 DIRS = {"ArrowUp": (0, -1), "ArrowDown": (0, 1), "ArrowLeft": (-1, 0), "ArrowRight": (1, 0)}
 SUB, PX = 5, 6                                                 # ticks per tile, pixels per tile
 BLUE, WHITE, YELLOW = (0, 0, 240), (255, 255, 255), (255, 255, 0)
 GHOSTS = ((255, 0, 0), (255, 184, 222), (0, 255, 222), (255, 184, 71))
+
+
+import re  # noqa: E402
+
+_nb = json.loads(next(Path(os.environ["NB"]).parent.glob("*.ipynb")).read_text(encoding="utf-8"))
+_src = "\n".join("".join(c["source"]) for c in _nb["cells"] if c["cell_type"] == "code")
+for _n in ("Blob", "ctl_blobs"):                               # the agent's own ones
+    exec(re.search(rf"^(?:class|def) {_n}\b.*?(?=\n\n\n(?:def|class|[A-Z_]))", _src, re.S | re.M).group(0), NS)
+NS["CTL_CELL"], NS["_re"] = int(re.search(r"^CTL_CELL\s*=\s*(\d+)", _src, re.M).group(1)), re
 
 
 class State(NS["State"]):
@@ -119,9 +130,12 @@ def play(kind, seed, cap=40.0, miss=0.07):
                 cx, cy = int((px / SUB + 0.5) * PX), int((py / SUB + 0.5) * PX)
                 im[max(0, cy - 3):cy + 3, max(0, cx - 3):cx + 3] = rgb
                 blobs.append(NS["Blob"](int(cx * 1000 / im.shape[1]), int(cy * 1000 / im.shape[0]),
-                                        6000 // im.shape[1], 6000 // im.shape[0]))
+                                        6000 // im.shape[1], 6000 // im.shape[0], 36, 0, 0, 0, 0))
             s.t, s._cur, t0 = t, im, time.perf_counter()
-            key = s.route(blobs[0], WHITE, [BLUE], blobs[1:])
+            who = blobs[0]
+            if WRONG:
+                who = None if WRONG == "none" else NS["Blob"](500, 337, 40, 40, 36, 0, 0, 0, 0)
+            key = s.route(who, WHITE, [BLUE], blobs[1:])
             ms.append(1000 * (time.perf_counter() - t0))
             look += 0.4 if rng.random() < miss else 0.2
             nxt = (key, look)

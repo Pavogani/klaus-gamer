@@ -464,6 +464,70 @@
     def route(self, p, goals=None, walls=(), foes=(), keys='arrows', fire='', tol=40):
         """The whole line that takes p around the walls to the nearest of goals (blobs, points or colours), on a way that no
         foe reaches first; without goals it explores, without a safe way it runs. walls = their colours, fire = a key to hold too."""
+        names = self._KEYSETS.get(keys, self._KEYSETS['arrows']) if isinstance(keys, str) else keys
+        q = self.mem.setdefault('_wk', {'old': [], 't': -9.0, 'sent': '', 'was': None, 'idle': 0, 'look': None})
+        p = self._walker(q, p, goals, walls, names, tol)
+        if p is None:                                          # nobody known who obeys the keys: try them one after the other
+            q['sent'] = f"hold {names[int(self.t / 0.8) % 4]}{'+' + fire if fire else ''} 450"
+        else:
+            q['sent'] = self._way(p, goals, walls, foes, names, fire, tol)
+        return q['sent']
+
+    def _walker(self, q, p, goals, walls, names, tol):
+        """The player in a maze. The given p is only believed while it moves: a box measured on the wrong thing never does.
+        Then it is the thing that goes where the keys say. None = not known yet."""
+        t, f = self.t, self._cur
+        mask = _np.ones(f.shape[:2], bool)
+        cols = lambda v: [v] if len(v) == 3 and not isinstance(v[0], (tuple, list, Blob)) else [c for c in v if not isinstance(c, Blob) and len(c) == 3]
+        for c, e in [(c, tol) for c in cols(walls or ())[:8]] + [(c, tol + 20) for c in (cols(goals or ()) if not isinstance(goals, Blob) else [])[:4]]:
+            mask &= _np.abs(f - _np.array(list(c), dtype=_np.int16)).max(-1) > e
+        g = f[::3, ::3][mask[::3, ::3]]                        # the floor: the most common colour that is no wall and no dot
+        if len(g):
+            k = g >> 4
+            k = (k[:, 0].astype(_np.int32) << 8) | (k[:, 1] << 4) | k[:, 2]
+            mask &= _np.abs(f - g[k == int(_np.bincount(k, minlength=4096).argmax())].mean(0)).max(-1) > 45
+        things = [b for b in ctl_blobs(mask, limit=40, min_n=6, img=f) if 8 <= max(b.w, b.h) <= 130 and max(b.w, b.h) < 3 * min(b.w, b.h) + 9]
+        ways = [w for w, name in zip(((0, -1), (0, 1), (-1, 0), (1, 0)), names) if name in _re.split(r'[ +;]+', q['sent'])]
+        dt, now, free = t - q['t'], [], list(q['old'])
+        for b in things:
+            o = min(free, key=lambda o: abs(o['b'].x - b.x) + abs(o['b'].y - b.y) + abs(o['b'].w - b.w), default=None) if 0.05 < dt < 0.7 else None
+            if o is not None and abs(o['b'].x - b.x) + abs(o['b'].y - b.y) + abs(o['b'].w - b.w) < 60 + 200 * dt:
+                free.remove(o)
+                dx, dy = b.x - o['b'].x, b.y - o['b'].y
+                far = _math.hypot(dx, dy)
+                me = 0.88 * o['me'] + (max(dx * a + dy * e for a, e in ways) / far if far > 4 and ways else 0.0)
+            else:
+                me = 0.0
+            now.append({'b': b, 'me': me})
+        q['old'], q['t'] = now, t
+        rank = sorted(now, key=lambda o: -o['me'])
+        if rank and rank[0]['me'] > 2.6 and (len(rank) < 2 or rank[0]['me'] - rank[1]['me'] > 0.8):
+            q['look'] = (rank[0]['b'].rgb, max(rank[0]['b'].w, rank[0]['b'].h))
+            q['sure'] = t
+        # does the given one move at all?
+        if p is not None:
+            x, y = self._xy(p)
+            moved = q['was'] is None or abs(x - q['was'][0]) + abs(y - q['was'][1]) > 4
+            q['idle'], q['was'] = 0 if moved else q['idle'] + bool(ways), (x, y)      # standing without a key says nothing
+            here = next((o for o in now if abs(o['b'].x - x) < 25 and abs(o['b'].y - y) < 25), None)
+            other = here is not None and rank[0]['me'] > 3.0 and rank[0] is not here and here['me'] < 0.3
+            q['bad'] = q.get('bad', 0) + 1 if other else 0
+            if q['idle'] < 8 and here is not None and q['bad'] < (2 if q['idle'] > 2 else 8):
+                return p
+            if here is None and q['idle'] < (8 if q['look'] is None else 3):       # hidden by a ghost or a letter
+                return p
+        if q['look']:                                          # who it is, by the keys or by the looks of the one who obeyed them
+            rgb, size = q['look']
+            like = [o for o in now if max(abs(a - c) for a, c in zip(o['b'].rgb, rgb)) < 50 and 0.5 * size < max(o['b'].w, o['b'].h) < 1.8 * size]
+            if like:
+                b = max(like, key=lambda o: o['me'])['b']
+                q['lost'] = t
+                return b if p is None or q['idle'] >= 8 or abs(b.x - x) + abs(b.y - y) > size else p
+            if t - q.get('lost', t - 9) < 1.0:
+                return p
+        return None
+
+    def _way(self, p, goals, walls, foes, keys, fire, tol):
         rest = f'hold {fire} 150' if fire else 'wait 100'
         if p is None:
             return rest
