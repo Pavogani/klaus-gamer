@@ -14,7 +14,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 SKILLS = (HERE / "skills.py").read_text(encoding="utf-8").strip("\n") + "\n\n"
 ANCHOR = "    def pixel(self, x, y):\n"
-KINDS = (HERE / "kinds.py").read_text(encoding="utf-8")
+KINDS = "\n\n".join((HERE / f).read_text(encoding="utf-8") for f in ("kinds.py", "startkeys.py"))
 LAB_END = "print(f'lab on={LAB_ON}: up to"
 
 
