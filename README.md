@@ -7,6 +7,23 @@ One agent plays 32 unseen real-time browser games from raw frames, 10 minutes ea
 with a decision point every 200 ms and no pausing. Score per game: 0 = doing nothing,
 1 = human level, capped; leaderboard = plain mean.
 
+## What is ours and what is borrowed
+
+Since Dec 21 the entry is built on other people's public Kaggle notebooks. This is the split:
+
+| Part | Whose |
+|---|---|
+| Actor + coach + controller design, "looks" tracker, "lab" | goodpjw2008's public notebook "GGA: Many Versions, No Clear Gain" (we start from a private copy) |
+| Earlier layers inside that notebook (start step, sample-game solvers, model serving, model weights) | the authors credited in its own cells, which every build keeps |
+| `kaggle/skills.py`: ready-made controllers (steer, fly, stack, route, paddle, jump, shoot) | ours |
+| `kaggle/kinds.py`: asks what kind of game it is and starts a fitting skill | ours |
+| `kaggle/startkeys.py`: holds back start and pause keys, and blind opening clicks, when they do harm | ours |
+| `kaggle/looks_edits.py`: speed fix, key re-press, prompt changes | ours; the short passages it replaces are quoted from the base |
+| `klaus_gamer/`, `sim/`, `eval/`, `tests/` | ours; the test-set games are open-source games by others and are not in this repo |
+
+The base notebooks themselves are not in this repo. `klaus_gamer/`, described below, is our first agent without a
+model. It is no longer the entry; builds 01 to 10 used it as the safety net.
+
 ## What's here
 
 ```
@@ -34,7 +51,9 @@ eval/
   baseline.json          current baseline
 tests/                   action-format checks
 kaggle/
-  NOTEBOOK.md            the submission notebook cells
+  NOTEBOOK.md            how the notebooks are built, tested and submitted
+  build_looks.py         makes a submission notebook from the base and our parts
+  build_eval.py          makes a lab notebook: a build plays our test set on Kaggle's card
   RECONCILE.md           the real action format, and where the stand-in is simpler
 ```
 
@@ -113,6 +132,21 @@ for each repeat. Means at 2 minutes over seeds 1000, 2000, 3000 (Dec 16):
 |---|---|---|
 | before reading the controls text properly | 0.056, 0.048, 0.041 | 0.043, 0.024, 0.051 |
 | after | 0.074, 0.071, 0.046 | 0.057, 0.049, 0.057 |
+
+Those runs are the old agent. The builds since then play the 17 dev games on Kaggle's card, 4 minutes each, one run
+per lab (mean of the 17):
+
+| Build | adds | labs | mean per lab |
+|---|---|---|---|
+| base copy | | 13, 14 | 0.208, 0.255 |
+| 14 | speed fix, steering, flying, falling blocks, key re-press | 19, 20 | 0.275, 0.359 |
+| 16 | mazes, paddles, runners | 23, 24 | 0.299, 0.346 |
+| 19 | rooms with shooting, the "what kind" question | 25, 26 | 0.385, 0.385 |
+
+**Read this with care.** The skills were written while looking at these dev games. From labs 13/14 to 25/26 the
+games that match a skill rose far more than the others, whose change is small against the spread between runs. Whether the
+gain reaches unseen games is not shown yet: builds 14 to 19 had no held-out run.
+
 ## Rules that shape the design
 
 - Startup (model load, servers) must fit in 15 minutes; each decision must return
