@@ -38,8 +38,10 @@ class KeyGuard:
         s = self.state.setdefault(k, {'pressed': None, 'asked': -99.0, 'gap': SK_FIRST, 'n': 0})
         quiet, s['asked'] = el - s['asked'] > SK_QUIET, el
         since = 1e9 if s['pressed'] is None else el - s['pressed']
-        if k in self.pause:                        # never into a running game; out of a pause again at once
-            go = still >= SK_STILL and since >= (2.0 if s['n'] % 2 else 6.0) or s['n'] % 2 and since >= SK_LONGEST
+        if k in self.pause:                        # hardly ever into a running game; out of a pause again at once
+            go = still >= SK_STILL and since >= (2.0 if s['n'] % 2 else 6.0)
+            # in a moving picture: the first press (it may start the game from a menu that moves), then very few
+            go = go or since >= SK_LONGEST * (1 if s['n'] % 2 else 2)
         else:
             if quiet:
                 s['gap'] = SK_FIRST
