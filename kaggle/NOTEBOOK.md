@@ -40,7 +40,7 @@ new name up (same id, 147460304) and change `CACHE_NOW`. Without the cache the n
 
 ## Check on Kaggle (a lab)
 
-`build_eval.py` makes a private notebook in which the build plays our test set. `dev` is for tuning. `held_out` (6 games)
+`build_eval.py` makes a private notebook in which the build plays our test set. `dev` is for tuning. `held_out` (11 games)
 is for checking a finished build; use it rarely, and never tune on it. A build with the same games and minutes must be
 run next to it, because single runs move a lot.
 

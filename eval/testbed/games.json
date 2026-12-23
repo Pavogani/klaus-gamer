@@ -134,7 +134,7 @@
    "source": "nebez/floppybird",
    "commit": "efd2c7f740299688e524e57bfa3f635c9b857f82",
    "license": "Apache-2.0",
-   "held_out": true,
+   "held_out": false,
    "entry": "floppybird/index.html",
    "description": "Fly between the pipes. Score is the most pipes passed in one flight.",
    "controls": "Click or press Space to flap; click replay after a crash.",
@@ -314,7 +314,7 @@
    "source": "arikwex/runekeeper",
    "commit": "d32853ec393a6b97cf10a444ccbfa1320f1b62b8",
    "license": "MIT",
-   "held_out": true,
+   "held_out": false,
    "entry": "runekeeper/game/index.html",
    "description": "Draw rune symbols to move the runestone into enemies before they reach the tower. Score is enemies slain.",
    "controls": "Hold the left mouse button and draw a rune shape in the dark area at the bottom: the left half moves the stone up and down, the right half sideways.",
@@ -526,6 +526,157 @@
     "metric": "score",
     "direction": "maximize",
     "reference": 5000
+   }
+  },
+  "yurts": {
+   "title": "Tiny Yurts",
+   "genre": "Strategy",
+   "source": "burntcustard/tiny-yurts",
+   "commit": "682fdf012260e7b815f38bbd119cdd9ccc0aae30",
+   "license": "MIT",
+   "held_out": true,
+   "entry": "yurts/dist/index.html",
+   "description": "Draw paths between yurts and farms so that the settlers can look after the animals. Score is the number of animals.",
+   "controls": "Click Start. Hold the left mouse button and drag to draw a path from a yurt to a farm of the same colour. Click Restart after a game over.",
+   "read": "() => [...document.querySelectorAll('div')].filter(e => e.style.top === '16px' && e.style.left === '16px').flatMap(e => [...e.children]).reduce((n, w) => n + (Number(w.lastChild && w.lastChild.innerText) || 0), 0)",
+   "patch": [],
+   "scoring": {
+    "metric": "animals",
+    "direction": "maximize",
+    "reference": 40,
+    "idle": 3
+   }
+  },
+  "bubbles": {
+   "title": "Bubble Shooter",
+   "genre": "Puzzle",
+   "source": "rembound/Bubble-Shooter-HTML5",
+   "commit": "2e62806ef5d7471f77566bc1cf6f2ac17a584c4d",
+   "license": "MIT",
+   "held_out": true,
+   "entry": "bubbles/bubble-shooter.html",
+   "description": "Shoot coloured bubbles; three or more of one colour that touch disappear. The rows move down every few shots. Score is points.",
+   "controls": "Move the mouse to aim and click to shoot. Click again after a game over.",
+   "read": "() => globalThis.__kg || 0",
+   "patch": [
+    [
+     "bubble-shooter-example.js",
+     "drawCenterText(score, scorex, scorey+30, 150);",
+     "drawCenterText(score, scorex, scorey+30, 150); globalThis.__kg=Math.max(globalThis.__kg||0,score);"
+    ]
+   ],
+   "scoring": {
+    "metric": "score",
+    "direction": "maximize",
+    "reference": 10000
+   }
+  },
+  "battleboat": {
+   "title": "Battleboat",
+   "genre": "Board",
+   "source": "billmei/battleboat",
+   "commit": "e30edf293346d9068e26f0480baca4490b87b6cc",
+   "license": "MIT",
+   "held_out": true,
+   "entry": "battleboat/index.html",
+   "description": "Battleship against the computer, turn by turn. Score is the number of hits on enemy ships, over all games.",
+   "controls": "Click a ship in the list, then a square of your map to place it; do this for all five and click Start Game. Then click squares of the enemy map to fire. Click Restart Game after a game ends.",
+   "read": "() => globalThis.__kg || 0",
+   "patch": [
+    [
+     "js/battleboat.js",
+     "this.shotsHit++;",
+     "this.shotsHit++; globalThis.__kg=(globalThis.__kg||0)+1;"
+    ]
+   ],
+   "scoring": {
+    "metric": "hits",
+    "direction": "maximize",
+    "reference": 40
+   }
+  },
+  "sokoban": {
+   "title": "Sokoban",
+   "genre": "Puzzle",
+   "source": "shunyue1320/sokoban",
+   "commit": "9d15e6d32a533cf1099f995e30c01ea45ee0f1ff",
+   "license": "MIT",
+   "held_out": true,
+   "entry": "sokoban/game.html",
+   "description": "Push every box onto a marked spot; then the next level starts. Boxes can only be pushed, not pulled. Score is the number of boxes on spots.",
+   "controls": "Arrow keys or WASD move one square. The third button under the board starts the level again.",
+   "read": "() => globalThis.__kg || 0",
+   "patch": [
+    [
+     "game.html",
+     "if (checkFinish())",
+     "globalThis.__kgL=globalThis.__kgL||{};globalThis.__kgL[iCurlevel]=Math.max(globalThis.__kgL[iCurlevel]||0,curLevel.reduce((n,r,i)=>n+r.filter((v,j)=>v==2&&curMap[i][j]==3).length,0));globalThis.__kg=Object.values(globalThis.__kgL).reduce((a,b)=>a+b,0);\n\t\t\tif (checkFinish())"
+    ]
+   ],
+   "scoring": {
+    "metric": "boxes",
+    "direction": "maximize",
+    "reference": 12
+   }
+  },
+  "hextris": {
+   "title": "Hextris",
+   "genre": "Puzzle",
+   "source": "Hextris/hextris",
+   "commit": "3f4847dc8fd7dab3d1c87e6324b9159d92fbd396",
+   "license": "GPL-3.0",
+   "held_out": true,
+   "entry": "hextris/index.html",
+   "description": "Blocks fall onto a hexagon from all sides. Turn it so that three or more blocks of one colour touch. Score is points.",
+   "controls": "Press Enter or click Play to start. Left and right arrows turn the hexagon, down speeds the blocks up. Press Enter to play again after a game over. P or Space pauses.",
+   "read": "() => Math.max(globalThis.score || 0, (globalThis.highscores || [])[0] || 0)",
+   "patch": [],
+   "scoring": {
+    "metric": "score",
+    "direction": "maximize",
+    "reference": 3000
+   }
+  },
+  "boulderdash": {
+   "title": "Boulder Dash",
+   "genre": "Action",
+   "source": "jakesgordon/javascript-boulderdash",
+   "commit": "61f0bb59785878669a28796c471845bb9a91402e",
+   "license": "MIT",
+   "held_out": true,
+   "entry": "boulderdash/index.html",
+   "description": "Dig through the cave, collect diamonds and keep clear of falling boulders. With enough diamonds the exit opens. Score is points.",
+   "controls": "Arrow keys move and dig. Hold Space with an arrow to grab without moving. Escape starts the cave again.",
+   "read": "() => globalThis.__kg || 0",
+   "patch": [
+    [
+     "boulderdash.js",
+     "this.score += n;",
+     "this.score += n; globalThis.__kg=Math.max(globalThis.__kg||0,this.score);"
+    ]
+   ],
+   "scoring": {
+    "metric": "score",
+    "direction": "maximize",
+    "reference": 400
+   }
+  },
+  "darkroom": {
+   "title": "A Dark Room",
+   "genre": "Simulation",
+   "source": "doublespeakgames/adarkroom",
+   "commit": "1fada4620b6c66bd07bf15a3f1eb8223df8bc1d7",
+   "license": "MPL-2.0",
+   "held_out": true,
+   "entry": "darkroom/index.html",
+   "description": "A text game: keep the fire going, gather wood, build a village and explore. Score is the most goods held in store.",
+   "controls": "Click the buttons and the place names at the top. The word restart at the bottom right begins a new game.",
+   "read": "() => Object.values($SM.get('stores') || {}).reduce((n, v) => n + (v > 0 ? v : 0), 0)",
+   "patch": [],
+   "scoring": {
+    "metric": "goods",
+    "direction": "maximize",
+    "reference": 600
    }
   }
  }

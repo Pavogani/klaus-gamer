@@ -48,7 +48,7 @@ sim/                     stand-in harness: six original games, same timing rules
 eval/
   calibrate.py           sets each game's 0 (do nothing) and 1 (oracle x human factor)
   real_games.py          plays the four real sample games (competition data needed)
-  testbed/               our own test set: 23 open-source games standing in for the hidden ones
+  testbed/               our own test set: 30 open-source games standing in for the hidden ones
   gate.py                eval gate: scores a build, stamps it, compares with the baseline
   calibration.json       current calibration
   baseline.json          current baseline
@@ -115,7 +115,7 @@ a prediction of the Kaggle score.
 
 ## Our test set (stand-ins for the hidden games)
 
-28 of the 32 competition games are hidden, so `eval/testbed/games.json` lists 23 open-source browser
+28 of the 32 competition games are hidden, so `eval/testbed/games.json` lists 30 open-source browser
 games the agent was never built for. They run on the competition's own harness. The game files are not in
 this repo; `testbed.py fetch` downloads them at pinned commits.
 
@@ -127,6 +127,11 @@ python eval/real_games.py --set testbed --games held_out --minutes 2 --jobs 4   
 
 The human reference scores are rough guesses. Compare builds with each other, over repeated runs; do not
 read the mean as a leaderboard forecast.
+
+Eleven games are held out. Seven of them (yurts, bubbles, battleboat, sokoban, hextris, boulderdash, darkroom) were added on
+Dec 23, 2026: drawing paths, aiming, board turns, pushing boxes, a keyboard puzzle, digging and a text game, picked for
+variety and not for our skills. Runekeeper and floppybird moved to dev the same day, because bugs were found on them. The
+tables below are from the old split (17 dev, 6 held out), so do not compare them with new means.
 
 The agent uses a fixed seed, so a repeated run gives nearly the same score. Set `KG_SEED` to a different number
 for each repeat. Means at 2 minutes over seeds 1000, 2000, 3000 (Dec 16):
