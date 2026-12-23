@@ -20,7 +20,6 @@ LAB = '''
 import sys, time, json, traceback, zipfile
 from pathlib import Path
 
-from build_looks import attach_cache
 sys.path.insert(0, f'{WORKING_DIR}/kg_eval')
 import real_games
 
@@ -103,11 +102,15 @@ def build(a):
     folder = "/kaggle/working/kg_eval"
     settings = (f"LAB_GAMES, LAB_MINUTES, LAB_STOP_S = {a.games!r}, {a.minutes!r}, {a.hours * 3600!r}\n"
                 f"LAB_INPUT = '/kaggle/input'\n")
+    # Kaggle refuses a notebook of 1 MB or more, and the builds are close to that: only the games to be played go in.
+    listed = json.loads((ROOT / "eval/testbed/games.json").read_text(encoding="utf-8"))
+    listed["games"] = {g: row for g, row in listed["games"].items()
+                       if (row["held_out"] == (a.games == "held_out") if a.games in ("dev", "held_out") else g in a.games.split(","))}
     nb["cells"][-1:] = [
         cell(f"import os\nos.makedirs('{folder}/testbed', exist_ok=True)\n"),
         cell(f"%%writefile {folder}/real_games.py\n" + (ROOT / "eval/real_games.py").read_text(encoding="utf-8")),
         cell(f"%%writefile {folder}/testbed/games.json\n"
-             + (ROOT / "eval/testbed/games.json").read_text(encoding="utf-8")),
+             + json.dumps(listed, ensure_ascii=False, separators=(",", ":"))),
         cell(settings + LAB)]
     for i, c in enumerate(nb["cells"]):
         if nb.get("nbformat_minor", 0) >= 5:
