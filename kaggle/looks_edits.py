@@ -8,7 +8,8 @@ The base notebook is goodpjw2008's public "looks + lab" notebook on Kaggle; the 
 2. The coach and the lab learn about the skills in skills.py (s.steer, s.fly, s.stack, s.route, s.paddle, s.jump, s.shoot).
 3. A fire key held for long is pressed anew, and controllers are no longer thrown out for a while loop, a variable
    called open or an object without a box.
-4. An empty place scores nothing. In our labs the hero often stood in a cleared room or a corner and fired at
+4. Start and pause keys, and the blind clicks of the opening, are held back when they do harm (startkeys.py).
+5. An empty place scores nothing. In our labs the hero often stood in a cleared room or a corner and fired at
    nothing for a minute and more, next to an open door.
 """
 
@@ -238,6 +239,12 @@ _BAD_NODES = (_ast.Import, _ast.ImportFrom, _ast.While, _ast.AsyncFunctionDef,''
             if todo:
                 parts.append('NOT NAMED YET: ' + ', '.join(todo) + ' - s.see / s.all find nothing until the OBJECTS line gives a box for each')
 ''', 1),
+    # --- the opening: see startkeys.py
+    ("            if obs.elapsed_s - self.menu_since < patience:\n",
+     "            if obs.elapsed_s - self.menu_since < patience and not getattr(self, 'sk_wait', False):\n", 1),
+    ("    # what the Play cell prints\n    last_action = property(lambda self: self.previous)\n    thought_s = property(lambda self: self.step_s)\n",
+     "    # what the Play cell prints\n    last_action = property(lambda self: self.previous)\n    thought_s = property(lambda self: self.step_s)\n\n\n"
+     "sk_wrap_opening(Agent, lambda: MANAGER.ready())\n", 1),
     # --- an empty place scores nothing
     ("- Roguelike / adventure / exploration: explore, fight, pick up items, take exits or stairs to progress, avoid dying.",
      "- Roguelike / adventure / exploration: explore, fight, pick up items, take exits or stairs to progress, avoid dying. A room without enemies or "

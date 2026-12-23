@@ -65,6 +65,44 @@ def test_repress(ns):
     assert "wait 50" in [f(a._repress(p("hold Mouse 500 400"), i * 0.2)) for i in range(20)][13]
 
 
+def opening(ns, controls, ready, seconds=8.0):
+    """What the agent sends at a start screen that stands still: [(time, 'model' or the start step's input)]."""
+    from PIL import Image, ImageDraw
+    im = Image.new("RGB", (640, 480), (20, 30, 60))
+    draw = ImageDraw.Draw(im)
+    for y in range(80, 400, 60):
+        draw.rectangle((160, y, 480, y + 24), fill=(220, 200, 90))
+    buf = ns["io"].BytesIO()
+    im.save(buf, "JPEG")
+    ns["MANAGER"].ready = lambda: ready
+    agent, out, k = ns["Agent"]().fallback, [], 1
+    agent.gemma.step = lambda obs, tools: ns["Action"]("model")
+    agent.gemma.last_action = "model"
+    while 0.2 * k < seconds:
+        obs = ns["types"].SimpleNamespace(image=buf.getvalue(), elapsed_s=round(0.2 * k, 1), last_action={"ok": True}, frames=[],
+                                          info={"controls": controls, "description": "x", "width": 640, "height": 480})
+        a = agent.step(obs, [])
+        out.append((obs.elapsed_s, "model" if a.tool == "model" else "skip" if a.tool == "skip" else agent.previous))
+        k += 1
+    return out
+
+
+def test_opening(ns):
+    first = lambda run, what: next((t for t, x in run if x.startswith(what)), 99.0)
+    for ready in (True, False):
+        run = opening(ns, "Press Space to start. Arrow keys move.", ready)
+        assert first(run, "tap Space") < 1.0, run              # a start key is pressed as early as ever
+        run = opening(ns, "Press N to start a new game. Arrow keys steer.", ready)
+        assert first(run, "tap n") < 1.0, run
+        run = opening(ns, "WASD moves, K jumps and confirms, press L again to warp, Enter pauses.", ready)
+        assert first(run, "tap Enter") == 99.0, run            # the pause key never
+    run = opening(ns, "Click Play. WASD moves, hold the left button to fire.", True)
+    assert first(run, "model") < 0.5, run                      # the model sees the button: its turn at once
+    assert 2.9 < first(run, "click") < 5.0, run                # still a start screen after three seconds: the sweep helps
+    run = opening(ns, "Click Play. WASD moves, hold the left button to fire.", False)
+    assert first(run, "click") < 1.0, run                      # no model yet: the sweep is all there is
+
+
 if __name__ == "__main__":
     os.environ["NB"] = sys.argv[1]
     sys.path.insert(0, sys.argv[2])
@@ -73,4 +111,5 @@ if __name__ == "__main__":
     ns["_repress"] = next(k._repress for k in ns["QwenAgent"].__mro__ if "_repress" in vars(k))
     test_controllers(ns)
     test_repress(ns)
-    print("controllers and re-press: ok")
+    test_opening(ns)
+    print("controllers, re-press and opening: ok")

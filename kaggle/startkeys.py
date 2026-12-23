@@ -110,3 +110,40 @@ def _sk_warnings(self, refused, skey):
 
 
 QwenAgent._send, QwenAgent._new_game, QwenAgent._step, QwenAgent._warnings = _sk_send, _sk_new_game, _sk_step, _sk_warnings
+
+
+# ---- [klaus] The opening: no pause key, and no blind clicks while the model, which sees the screen, can click itself ----
+SK_BLIND_S = 3.0            # with the model ready, the click sweep down the middle waits this long
+
+
+def sk_opening(candidates, controls, ready, waited):
+    """(start candidates to try now, True if only the blind clicks are left and it is not their turn yet)."""
+    start, pause = sk_read(controls)
+    ok = [c for c in candidates if not (c.kind == 'tap' and c.keys and norm_key(c.keys[0]) in pause)]
+    if not ready or waited >= SK_BLIND_S:
+        return ok, False
+    seen = [c for c in ok if c.kind == 'tap']
+    return seen, bool(ok) and not seen
+
+
+def sk_wrap_opening(cls, ready):
+    """Put sk_opening in front of the start step of the notebook's Agent."""
+    candidate0 = cls._start_candidate
+
+    def _start_candidate(self, obs):
+        every = self.candidates
+        self.sk_wait = False
+        try:
+            now, wait = sk_opening(every, (obs.info or {}).get('controls', ''), ready(), obs.elapsed_s - self.menu_since)
+        except Exception as e:
+            print('opening error:', repr(e)[:200], flush=True)
+            return candidate0(self, obs)
+        if not now and self.worked is None and self.start_option is None:
+            self.sk_wait = True                                # nothing to press: the model's turn at once
+            return None
+        self.candidates = now
+        try:
+            return candidate0(self, obs)
+        finally:
+            self.candidates = every
+    cls._start_candidate = _start_candidate
