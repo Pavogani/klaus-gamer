@@ -21,7 +21,8 @@ The base is a private copy of goodpjw2008's public "looks + lab" notebook, kept 
 It puts `looks_edits.py`, `skills.py`, `kinds.py` and `startkeys.py` into the notebook. Every edit must match the base
 exactly, or the build stops.
 
-Add `coachfix` at the end for the coach changes of build 22 (`coachfix.py`).
+Add `coachfix` at the end for the coach changes of build 22 (`coachfix.py`), and `strokes` for the unbroken mouse
+strokes of build 23 (`strokes.py`; build 23 has both).
 
 Start-up: the notebook takes the installed model server from ozertuu's public cache notebook, whose author renames it now
 and then. The builder writes its present name into the inputs. If a push says "not valid kernel sources", look the
@@ -34,6 +35,7 @@ new name up (same id, 147460304) and change `CACHE_NOW`. Without the cache the n
 .venv\Scripts\python.exe tests\test_looks_controllers.py <new.ipynb> <competition data folder>
 .venv\Scripts\python.exe tests\test_looks_speed.py <base.ipynb> <new.ipynb>
 .venv\Scripts\python.exe tests\test_looks_coach.py <new.ipynb> <competition data folder>    # builds with coachfix
+.venv\Scripts\python.exe tests\test_looks_strokes.py <new.ipynb> <competition data folder>  # builds with strokes
 ```
 
 ## Check on Kaggle (a lab)

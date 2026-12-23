@@ -1,8 +1,9 @@
 """Add our skills (kaggle/skills.py) and coach rules to the "looks + lab" notebook by goodpjw2008.
 
-    python kaggle/build_looks.py <base submission folder> <new submission folder> "Klaus Gamer 12 skills" [coachfix]
+    python kaggle/build_looks.py <base submission folder> <new submission folder> "Klaus Gamer 12 skills" [coachfix] [strokes]
 
-With "coachfix" the coach changes of kaggle/coachfix.py go in too (build 22).
+With "coachfix" the coach changes of kaggle/coachfix.py go in too (build 22), with "strokes" the
+unbroken mouse strokes of kaggle/strokes.py (build 23 has both).
 The base is a private copy of the public notebook (its author is credited inside it). Every edit must match
 exactly the expected number of times: the controller code exists twice, in the agent and in its lab worker.
 """
@@ -30,11 +31,12 @@ def attach_cache(meta: dict) -> dict:
     return meta
 
 
-def build(base: Path, out: Path, title: str, coachfix: bool = False) -> None:
+def build(base: Path, out: Path, title: str, coachfix: bool = False, strokes: bool = False) -> None:
     meta = json.loads((base / "kernel-metadata.json").read_text(encoding="utf-8"))
     nb = json.loads((base / meta["code_file"]).read_text(encoding="utf-8"))
     from looks_edits import EDITS
-    edits = [(ANCHOR, SKILLS + ANCHOR, 2), *EDITS, *(COACHFIX if coachfix else [])]
+    from strokes import STROKES
+    edits = [(ANCHOR, SKILLS + ANCHOR, 2), *EDITS, *(COACHFIX if coachfix else []), *(STROKES if strokes else [])]
     parts = KINDS + ("\n\n" + (HERE / "coachfix.py").read_text(encoding="utf-8") if coachfix else "")
     edits.append((LAB_END, "\n" + parts + "\n\n" + LAB_END, 1))
     for old, new, times in edits:
@@ -64,4 +66,4 @@ def build(base: Path, out: Path, title: str, coachfix: bool = False) -> None:
 
 if __name__ == "__main__":
     sys.path.insert(0, str(HERE))
-    build(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3], "coachfix" in sys.argv[4:])
+    build(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3], "coachfix" in sys.argv[4:], "strokes" in sys.argv[4:])
