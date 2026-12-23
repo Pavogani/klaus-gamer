@@ -147,8 +147,19 @@ per lab (mean of the 17):
 | 19 | rooms with shooting, the "what kind" question | 25, 26 | 0.385, 0.385 |
 
 **Read this with care.** The skills were written while looking at these dev games. From labs 13/14 to 25/26 the
-games that match a skill rose far more than the others, whose change is small against the spread between runs. Whether the
-gain reaches unseen games is not shown yet: builds 14 to 19 had no held-out run.
+games that match a skill rose far more than the others, whose change is small against the spread between runs.
+
+**On the six held-out games no gain is shown** (4 minutes a game, one run each):
+
+| Build | Lab | Mean of 6 | Mean of 4 | delta alone |
+|---|---|---|---|---|
+| untouched base | 27 | 0.147 | 0.220 | 0.46 |
+| 21 | 28 | 0.186 | 0.262 | 0.64 |
+| 21 again | 29 | 0.114 | 0.171 | 0.22 |
+| 23 | 30 | 0.198 | 0.280 | 0.78 |
+
+The mean of 4 leaves out floppybird and runekeeper, which were used to find bugs. The same build got 0.186 and 0.114, and
+one game (delta) makes up the whole lead of build 23.
 
 ## Rules that shape the design
 
