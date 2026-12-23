@@ -21,12 +21,19 @@ The base is a private copy of goodpjw2008's public "looks + lab" notebook, kept 
 It puts `looks_edits.py`, `skills.py`, `kinds.py` and `startkeys.py` into the notebook. Every edit must match the base
 exactly, or the build stops.
 
+Add `coachfix` at the end for the coach changes of build 22 (`coachfix.py`).
+
+Start-up: the notebook takes the installed model server from ozertuu's public cache notebook, whose author renames it now
+and then. The builder writes its present name into the inputs. If a push says "not valid kernel sources", look the
+new name up (same id, 147460304) and change `CACHE_NOW`. Without the cache the notebook installs the server itself, offline.
+
 ## Check here
 
 ```powershell
 .venv\Scripts\python.exe -m unittest discover -s tests
 .venv\Scripts\python.exe tests\test_looks_controllers.py <new.ipynb> <competition data folder>
 .venv\Scripts\python.exe tests\test_looks_speed.py <base.ipynb> <new.ipynb>
+.venv\Scripts\python.exe tests\test_looks_coach.py <new.ipynb> <competition data folder>    # builds with coachfix
 ```
 
 ## Check on Kaggle (a lab)

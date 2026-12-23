@@ -12,11 +12,15 @@ import json
 import re
 from pathlib import Path
 
+from build_looks import attach_cache
+
 ROOT = Path(__file__).resolve().parent.parent
 
 LAB = '''
 import sys, time, json, traceback, zipfile
 from pathlib import Path
+
+from build_looks import attach_cache
 sys.path.insert(0, f'{WORKING_DIR}/kg_eval')
 import real_games
 
@@ -109,6 +113,7 @@ def build(a):
         if nb.get("nbformat_minor", 0) >= 5:
             c["id"] = f"lab{i}"
     slug = re.sub(r"[^a-z0-9]+", "-", a.title.lower()).strip("-")
+    attach_cache(meta)
     meta.update(id=f"{meta['id'].split('/')[0]}/{slug}", title=a.title, code_file=f"{slug}.ipynb", is_private=True,
                 dataset_sources=[*meta["dataset_sources"], a.dataset])
     a.out.mkdir(parents=True, exist_ok=True)

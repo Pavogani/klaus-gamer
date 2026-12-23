@@ -18,6 +18,8 @@ Since Dec 21 the entry is built on other people's public Kaggle notebooks. This 
 | `kaggle/skills.py`: ready-made controllers (steer, fly, stack, route, paddle, jump, shoot) | ours |
 | `kaggle/kinds.py`: asks what kind of game it is and starts a fitting skill | ours |
 | `kaggle/startkeys.py`: holds back start and pause keys, and blind opening clicks, when they do harm | ours |
+| `kaggle/coachfix.py` (build 22 only): short first coach reply, "controller first" rule, asking again at once after a failed controller | ideas from jiaweiliu159's public notebook "GGA 0429 Plus Generic Fixes" (Apache 2.0); written anew and changed by us, the changes are listed in the file |
+| Start-up cache: the installed model server, attached as an input | ozertuu's public notebook "GGA 0.414+ SGLang Cache Builder" (Apache 2.0) |
 | `kaggle/looks_edits.py`: speed fix, key re-press, prompt changes | ours; the short passages it replaces are quoted from the base |
 | `klaus_gamer/`, `sim/`, `eval/`, `tests/` | ours; the test-set games are open-source games by others and are not in this repo |
 
