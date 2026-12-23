@@ -13,7 +13,7 @@ Since Dec 21 the entry is built on other people's public Kaggle notebooks. This 
 
 | Part | Whose |
 |---|---|
-| Actor + coach + controller design, "looks" tracker, "lab" | goodpjw2008's public notebook "GGA: Many Versions, No Clear Gain" (we start from a private copy) |
+| Actor + coach + controller design, "looks" tracker, "lab" | goodpjw2008's public notebook ["GGA: Many Versions, No Clear Gain"](https://www.kaggle.com/code/goodpjw2008/gga-many-versions-no-clear-gain-lb-0-414), released under the Apache 2.0 license (stated on its Kaggle page, read 2026-12-23); we start from a private copy and change it |
 | Earlier layers inside that notebook (start step, sample-game solvers, model serving, model weights) | the authors credited in its own cells, which every build keeps |
 | `kaggle/skills.py`: ready-made controllers (steer, fly, stack, route, paddle, jump, shoot) | ours |
 | `kaggle/kinds.py`: asks what kind of game it is and starts a fitting skill | ours |
